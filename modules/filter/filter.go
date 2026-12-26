@@ -75,6 +75,14 @@ func (m *Module) Check(ctx context.Context) error {
 			return fmt.Errorf("table %s is missing; set up Canopy Filter's database first (db/schema.sql and db/migrations in the Filter repository)", table)
 		}
 	}
+	var upToDate bool
+	if err := m.db.QueryRowContext(ctx, `
+SELECT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = to_regclass('groups') AND attname = 'youtube_mode' AND NOT attisdropped)`).Scan(&upToDate); err != nil {
+		return err
+	}
+	if !upToDate {
+		return errors.New("Canopy Filter's database is outdated; apply db/migrations/004_safe_search.sql from the Filter repository")
+	}
 	return nil
 }
 

@@ -10,7 +10,13 @@
     <input class="govuk-checkboxes__input" id="require_sign_in" name="require_sign_in" type="checkbox" value="yes"{{if .Form.Has "require_sign_in" "yes"}} checked{{end}} aria-describedby="require-hint">
     <label class="govuk-label govuk-checkboxes__label" for="require_sign_in">People must sign in before browsing</label>
     <div class="govuk-hint govuk-checkboxes__hint" id="require-hint">Printers and other devices without a browser can't sign in.</div>
+  </div>
+  <div class="govuk-checkboxes__item">
+    <input class="govuk-checkboxes__input" id="safe_search" name="safe_search" type="checkbox" value="yes"{{if .Form.Has "safe_search" "yes"}} checked{{end}} aria-describedby="safe-search-hint">
+    <label class="govuk-label govuk-checkboxes__label" for="safe_search">Force SafeSearch</label>
+    <div class="govuk-hint govuk-checkboxes__hint" id="safe-search-hint">On Google, Bing and DuckDuckGo. Block other search engines with rules.</div>
   </div></div></div>
+  {{template "choices" options (field . "radios" "youtube_mode" "YouTube Restricted Mode" "YouTube decides what is hidden. This and SafeSearch don't work on sites with an accept rule.") $g.YouTubeOptions}}
   <button type="submit" class="govuk-button" data-module="govuk-button">Save</button>
 </form>
 <h2 class="govuk-heading-m">Networks</h2>
