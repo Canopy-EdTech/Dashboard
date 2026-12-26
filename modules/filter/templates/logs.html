@@ -1,0 +1,34 @@
+{{define "content"}}
+<h1 class="govuk-heading-l">Browsing history</h1>
+<form method="get" class="canopy-filters" novalidate>
+  <input type="hidden" name="search" value="1">
+  <div class="canopy-filters__row">
+    {{template "input" field . "text" "person" "Person or device" "Part of a username, or an IP address"}}
+    {{template "input" field . "text" "site" "Website" "All or part of its name"}}
+  </div>
+  <div class="canopy-filters__row">
+    {{template "input" field . "date" "from" "From" ""}}
+    {{template "input" field . "date" "to" "To" ""}}
+    {{template "select" options (field . "" "kind" "Show" "") .Data.Kinds}}
+  </div>
+  <button type="submit" class="govuk-button" data-module="govuk-button">Search</button>
+</form>
+{{if .Data.Searched}}
+{{if .Data.Entries}}<div class="canopy-scroll"><table class="govuk-table">
+  <caption class="govuk-table__caption govuk-visually-hidden">Results, newest first</caption>
+  <thead class="govuk-table__head"><tr class="govuk-table__row"><th scope="col" class="govuk-table__header">Time</th><th scope="col" class="govuk-table__header">Who</th><th scope="col" class="govuk-table__header">What</th></tr></thead>
+  <tbody class="govuk-table__body">{{range .Data.Entries}}<tr class="govuk-table__row">
+    <td class="govuk-table__cell">{{time .At}}</td>
+    <td class="govuk-table__cell canopy-url">{{if .Person}}{{.Person}}{{else}}Not signed in{{end}}<br><span class="govuk-hint govuk-!-font-size-16">{{.IP}}, {{.Group}}</span></td>
+    <td class="govuk-table__cell canopy-url">
+      {{if eq .Kind "block"}}<strong class="govuk-tag govuk-tag--red">Blocked</strong>{{else if eq .Kind "prefetch"}}<strong class="govuk-tag govuk-tag--grey">Loaded in advance</strong>{{else if eq .Kind "tunnel"}}<strong class="govuk-tag govuk-tag--green">Accepted site</strong>{{end}}
+      {{if .URL}}{{.URL}}{{else}}{{.Host}}{{end}}
+      {{with .Reason}}<br><span class="govuk-hint govuk-!-font-size-16">{{.}}</span>{{end}}
+    </td>
+  </tr>{{end}}</tbody>
+</table></div>
+<p class="govuk-body-s">“Loaded in advance” means the browser fetched the page before it was asked for, so the person may never have seen it.</p>
+{{template "more" .Data.Next}}
+{{else}}<p class="govuk-body">Nothing found. Try more days, or part of the name.</p>{{end}}
+{{else}}<div class="govuk-inset-text">Your searches are recorded, including who or what you searched for.</div>{{end}}
+{{end}}

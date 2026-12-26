@@ -1,0 +1,6 @@
+{{define "content"}}
+<h1 class="govuk-heading-xl">Canopy</h1>
+{{if .Products}}<ul class="canopy-cards">
+  {{range .Products}}<li class="canopy-card"><h2 class="govuk-heading-m"><a class="govuk-link" href="{{.Href}}">{{.Label}}</a></h2><p class="govuk-body">{{.Text}}</p></li>{{end}}
+</ul>{{else}}<p class="govuk-body">You have not been given access to anything yet. Ask one of the dashboard's owners.</p>{{end}}
+{{end}}

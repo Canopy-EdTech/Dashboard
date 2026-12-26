@@ -1,0 +1,20 @@
+{{define "content"}}
+<h1 class="govuk-heading-l">Settings</h1>
+<h2 class="govuk-heading-m">Browsing history</h2>
+<form method="post" action="/filter/settings/history" novalidate>
+  {{template "input" class (field . "number" "retention_days" "Days to keep browsing history" "Older history is deleted automatically and can't be recovered.") "govuk-input--width-4"}}
+  {{with .Data.ConfirmDays}}<div class="govuk-form-group govuk-form-group--error">
+    <p class="govuk-error-message">All browsing history older than {{.}} days will be permanently deleted within the hour.</p>
+    <div class="govuk-checkboxes" data-module="govuk-checkboxes"><div class="govuk-checkboxes__item">
+      <input class="govuk-checkboxes__input" id="confirm" name="confirm" type="checkbox" value="{{.}}"><label class="govuk-label govuk-checkboxes__label" for="confirm">I understand, delete it</label>
+    </div></div></div>{{end}}
+  <button type="submit" class="govuk-button" data-module="govuk-button">Save</button>
+</form>
+<h2 class="govuk-heading-m">Signing in</h2>
+<form method="post" action="/filter/settings/sign-in" novalidate>
+  {{template "input" field . "url" "login_url" "Sign-in page" "The address of canopy-signin, ending in /login. Leave empty if you only use RADIUS."}}
+  {{template "input" class (field . "number" "idle_minutes" "Minutes without activity before signing out" "Shorter is safer where devices are shared.") "govuk-input--width-4"}}
+  {{template "input" class (field . "number" "max_hours" "Hours before signing out regardless" "") "govuk-input--width-4"}}
+  <button type="submit" class="govuk-button" data-module="govuk-button">Save</button>
+</form>
+{{end}}

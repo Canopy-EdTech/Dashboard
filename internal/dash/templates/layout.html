@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en" class="govuk-template">
+<head>
+  <meta charset="utf-8">
+  <title>{{.Title}} – Canopy</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#006d77">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/static/govuk-frontend.min.css">
+  <link rel="stylesheet" href="/static/canopy.css">
+  <script type="module" src="/static/init.js"></script>
+</head>
+<body class="govuk-template__body">
+  <a href="#main-content" class="govuk-skip-link" data-module="govuk-skip-link">Skip to main content</a>
+  <header class="canopy-header">
+    <div class="govuk-width-container canopy-header__inner">
+      <a href="/"><img class="canopy-header__logo" src="/static/logo.png" alt="Canopy home"></a>
+      {{with .Admin}}<form class="canopy-header__account" method="post" action="/auth/logout"><span>{{.Email}}</span><button>Sign out</button></form>{{end}}
+    </div>
+  </header>
+  {{if .Products}}
+  <div class="govuk-service-navigation" data-module="govuk-service-navigation">
+    <div class="govuk-width-container">
+      <div class="govuk-service-navigation__container">
+        <nav aria-label="Products" class="govuk-service-navigation__wrapper">
+          <button type="button" class="govuk-service-navigation__toggle govuk-js-service-navigation-toggle" aria-controls="navigation" hidden>Menu</button>
+          <ul class="govuk-service-navigation__list" id="navigation">
+            {{range .Products}}<li class="govuk-service-navigation__item{{if .Current}} govuk-service-navigation__item--active{{end}}">
+              <a class="govuk-service-navigation__link" href="{{.Href}}"{{if .Current}} aria-current="true"{{end}}>{{.Label}}</a>
+            </li>{{end}}
+          </ul>
+        </nav>
+      </div>
+    </div>
+  </div>
+  {{end}}
+  <div class="govuk-width-container">
+    {{if gt (len .Nav) 1}}<nav class="canopy-subnav" aria-label="Pages"><ul>
+      {{range .Nav}}<li><a class="govuk-link" href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{.Label}}</a></li>{{end}}
+    </ul></nav>{{end}}
+    <main class="govuk-main-wrapper" id="main-content">
+      {{with .Flash}}<div class="govuk-notification-banner govuk-notification-banner--success" role="alert" aria-labelledby="banner-title" data-module="govuk-notification-banner">
+        <div class="govuk-notification-banner__header"><h2 class="govuk-notification-banner__title" id="banner-title">Success</h2></div>
+        <div class="govuk-notification-banner__content"><p class="govuk-notification-banner__heading">{{.}}</p></div>
+      </div>{{end}}
+      {{with .Form}}{{if .Errors}}<div class="govuk-error-summary" data-module="govuk-error-summary"><div role="alert">
+        <h2 class="govuk-error-summary__title">There is a problem</h2>
+        <div class="govuk-error-summary__body"><ul class="govuk-list govuk-error-summary__list">
+          {{range .Errors}}<li><a href="#{{.Field}}">{{.Message}}</a></li>{{end}}
+        </ul></div>
+      </div></div>{{end}}{{end}}
+      {{template "content" .}}
+    </main>
+  </div>
+  <footer class="govuk-footer"><div class="govuk-width-container"><p class="govuk-body-s">Canopy is free software under the GNU AGPL. <a class="govuk-footer__link" href="https://github.com/Canopy-EdTech/Dashboard" rel="noreferrer">Get the source code</a></p></div></footer>
+</body>
+</html>

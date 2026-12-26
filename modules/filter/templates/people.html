@@ -1,0 +1,20 @@
+{{define "content"}}
+<h1 class="govuk-heading-l">People</h1>
+<p class="govuk-body">People listed here keep their group on any network. You usually only need to list staff.</p>
+<form method="post" action="/filter/people" class="canopy-filters" novalidate>
+  <div class="canopy-filters__row">
+    {{template "input" field . "text" "username" "Username" "As they sign in, such as j.smith@school.example"}}
+    {{template "select" options (field . "" "group" "Group" "Adding someone again moves them") .Data.Groups}}
+  </div>
+  <button type="submit" class="govuk-button" data-module="govuk-button">Add person</button>
+</form>
+<form method="get" action="/filter/people">
+  {{template "input" class (field . "text" "search" "Find someone" "") "govuk-input--width-20"}}
+  <button type="submit" class="govuk-button govuk-button--secondary" data-module="govuk-button">Find</button>
+</form>
+{{if .Data.People}}<table class="govuk-table">
+  <thead class="govuk-table__head"><tr class="govuk-table__row"><th scope="col" class="govuk-table__header">Username</th><th scope="col" class="govuk-table__header">Group</th><th scope="col" class="govuk-table__header"><span class="govuk-visually-hidden">Actions</span></th></tr></thead>
+  <tbody class="govuk-table__body">{{range .Data.People}}<tr class="govuk-table__row"><td class="govuk-table__cell canopy-url">{{.Username}}</td><td class="govuk-table__cell">{{.Group}}</td>
+    <td class="govuk-table__cell govuk-table__cell--numeric"><form method="post" class="canopy-inline" action="/filter/people/delete"><input type="hidden" name="username" value="{{.Username}}"><button class="canopy-link-button">Remove<span class="govuk-visually-hidden"> {{.Username}}</span></button></form></td></tr>{{end}}</tbody>
+</table>{{template "more" .Data.Next}}{{else}}<p class="govuk-body">Nobody found.</p>{{end}}
+{{end}}

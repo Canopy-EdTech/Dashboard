@@ -1,0 +1,37 @@
+{{define "period"}}
+{{template "choices" class (options (field .View "checkboxes" "days" "Days" "") .Days) "govuk-checkboxes--small"}}
+{{template "input" class (field .View "time" "start" "Start time" "") "govuk-input--width-10"}}
+{{template "input" class (field .View "time" "end" "End time" "If this is earlier than the start time, the rule runs past midnight into the next day.") "govuk-input--width-10"}}
+{{end}}
+{{define "content"}}
+<a href="/filter/rules" class="govuk-back-link">Back to rules</a>
+<h1 class="govuk-heading-l canopy-url">{{with .Data.Rule}}{{.Pattern}}{{else}}Add a rule{{end}}</h1>
+<form method="post"{{with .Data.Rule}} action="/filter/rules/{{.ID}}"{{end}} novalidate>
+  {{template "choices" options (field . "radios" "type" "What is the rule for?" "") .Data.Types}}
+  {{template "input" field . "text" "pattern" "Website, word or phrase" "For example, example.com. You can paste a full address."}}
+  {{template "choices" options (field . "radios" "action" "What should happen?" "") .Data.Actions}}
+  {{template "choices" options (field . "checkboxes" "groups" "Who does it apply to?" "") .Data.Groups}}
+  {{if not .Data.Rule}}
+  {{template "choices" options (field . "radios" "when" "When does it apply?" "You can add more times after saving.") .Data.When}}
+  <details class="govuk-details"{{if eq (.Form.Get "when") "times"}} open{{end}}><summary class="govuk-details__summary"><span class="govuk-details__summary-text">Choose days and times</span></summary>
+    <div class="govuk-details__text">{{template "period" dict "View" . "Days" .Data.Days}}</div></details>
+  {{end}}
+  <button type="submit" class="govuk-button" data-module="govuk-button">{{if .Data.Rule}}Save{{else}}Add rule{{end}}</button>
+</form>
+{{with .Data.Rule}}
+<h2 class="govuk-heading-m">When it applies</h2>
+{{$id := .ID}}
+{{if .Periods}}<dl class="govuk-summary-list">{{range .Periods}}<div class="govuk-summary-list__row">
+  <dt class="govuk-summary-list__key">{{.}}</dt>
+  <dd class="govuk-summary-list__actions"><form method="post" class="canopy-inline" action="/filter/rules/{{$id}}/times/delete">
+    <input type="hidden" name="start" value="{{.Start}}"><input type="hidden" name="end" value="{{.End}}"><input type="hidden" name="days" value="{{.Days}}">
+    <button class="canopy-link-button">Remove<span class="govuk-visually-hidden"> {{.}}</span></button></form></dd>
+</div>{{end}}</dl>{{else}}<div class="govuk-inset-text">This rule never applies. Add a time below.</div>{{end}}
+<form method="post" action="/filter/rules/{{.ID}}/times" novalidate>
+  <h3 class="govuk-heading-s">Add a time</h3>
+  {{template "period" dict "View" $ "Days" $.Data.Days}}
+  <button type="submit" class="govuk-button govuk-button--secondary" data-module="govuk-button">Add time</button>
+</form>
+<a class="govuk-link" href="/filter/rules/{{.ID}}/delete">Delete this rule</a>
+{{end}}
+{{end}}

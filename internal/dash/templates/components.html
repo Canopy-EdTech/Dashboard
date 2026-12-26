@@ -1,0 +1,44 @@
+{{define "hint-and-error"}}
+{{if .Hint}}<div id="{{.Name}}-hint" class="govuk-hint">{{.Hint}}</div>{{end}}
+{{if .Error}}<p id="{{.Name}}-error" class="govuk-error-message"><span class="govuk-visually-hidden">Error:</span> {{.Error}}</p>{{end}}
+{{end}}
+
+{{define "input"}}
+<div class="govuk-form-group{{if .Error}} govuk-form-group--error{{end}}">
+  <label class="govuk-label" for="{{.Name}}">{{.Label}}</label>
+  {{template "hint-and-error" .}}
+  <input class="govuk-input {{.Class}}{{if .Error}} govuk-input--error{{end}}" id="{{.Name}}" name="{{.Name}}" type="{{.Type}}" value="{{.Value}}"{{with .Describedby}} aria-describedby="{{.}}"{{end}} spellcheck="false" autocomplete="off">
+</div>
+{{end}}
+
+{{define "select"}}
+<div class="govuk-form-group{{if .Error}} govuk-form-group--error{{end}}">
+  <label class="govuk-label" for="{{.Name}}">{{.Label}}</label>
+  {{template "hint-and-error" .}}
+  <select class="govuk-select" id="{{.Name}}" name="{{.Name}}"{{with .Describedby}} aria-describedby="{{.}}"{{end}}>
+    {{$f := .}}{{range .Options}}<option value="{{.Value}}"{{if $f.Selected .Value}} selected{{end}}>{{.Label}}</option>{{end}}
+  </select>
+</div>
+{{end}}
+
+{{define "choices"}}
+{{$f := .}}{{$kind := .Type}}
+<div class="govuk-form-group{{if .Error}} govuk-form-group--error{{end}}">
+  <fieldset class="govuk-fieldset"{{with .Describedby}} aria-describedby="{{.}}"{{end}}>
+    <legend class="govuk-fieldset__legend">{{.Label}}</legend>
+    {{template "hint-and-error" .}}
+    <div class="govuk-{{$kind}} {{.Class}}" data-module="govuk-{{$kind}}">
+      {{range $i, $o := .Options}}{{$id := $f.Name}}{{if $i}}{{$id = printf "%s-%d" $f.Name $i}}{{end}}
+      <div class="govuk-{{$kind}}__item">
+        <input class="govuk-{{$kind}}__input" id="{{$id}}" name="{{$f.Name}}" type="{{if eq $kind "radios"}}radio{{else}}checkbox{{end}}" value="{{$o.Value}}"{{if $f.Selected $o.Value}} checked{{end}}{{if $o.Hint}} aria-describedby="{{$id}}-item-hint"{{end}}>
+        <label class="govuk-label govuk-{{$kind}}__label" for="{{$id}}">{{$o.Label}}</label>
+        {{if $o.Hint}}<div id="{{$id}}-item-hint" class="govuk-hint govuk-{{$kind}}__hint">{{$o.Hint}}</div>{{end}}
+      </div>{{end}}
+    </div>
+  </fieldset>
+</div>
+{{end}}
+
+{{define "more"}}{{if .}}<nav class="govuk-pagination" aria-label="Pagination"><div class="govuk-pagination__next">
+  <a class="govuk-link govuk-pagination__link" href="{{.}}" rel="next"><span class="govuk-pagination__link-title">Next page</span></a>
+</div></nav>{{end}}{{end}}

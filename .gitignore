@@ -32,3 +32,10 @@ go.work.sum
 # Editor/IDE
 # .idea/
 # .vscode/
+
+# Holds passwords
+/config.json
+
+# Build output
+/Dashboard
+/dashboard

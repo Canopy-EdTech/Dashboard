@@ -1,0 +1,6 @@
+{{define "content"}}
+<a href="/filter/rules/{{.Data.ID}}" class="govuk-back-link">Back</a>
+<h1 class="govuk-heading-l">Delete the rule for <span class="canopy-url">{{.Data.Pattern}}</span>?</h1>
+<p class="govuk-body">It currently applies to {{range $i, $g := .Data.Groups}}{{if $i}}, {{end}}{{$g}}{{else}}nobody{{end}}. This can't be undone.</p>
+<form method="post"><button type="submit" class="govuk-button govuk-button--warning" data-module="govuk-button">Delete rule</button></form>
+{{end}}

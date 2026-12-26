@@ -1,0 +1,14 @@
+{{define "content"}}
+<h1 class="govuk-heading-l">Filter</h1>
+{{with .Data.Dropped}}<div class="govuk-warning-text"><span class="govuk-warning-text__icon" aria-hidden="true">!</span><strong class="govuk-warning-text__text"><span class="govuk-visually-hidden">Warning</span>Browsing history is incomplete: {{.}} entries were lost in the last 7 days, usually because the database was unavailable.</strong></div>{{end}}
+<ul class="canopy-cards">
+  <li class="canopy-card"><p class="canopy-figure">{{.Data.Visits}}</p><p class="govuk-body">pages visited today</p></li>
+  <li class="canopy-card"><p class="canopy-figure">{{.Data.Blocks}}</p><p class="govuk-body">requests blocked today</p></li>
+  <li class="canopy-card"><p class="canopy-figure">{{.Data.SignedIn}}</p><p class="govuk-body">people signed in now</p></li>
+</ul>
+<h2 class="govuk-heading-m">Most blocked today</h2>
+{{if .Data.Top}}<table class="govuk-table">
+  <thead class="govuk-table__head"><tr class="govuk-table__row"><th scope="col" class="govuk-table__header">Website</th><th scope="col" class="govuk-table__header govuk-table__header--numeric">Requests</th></tr></thead>
+  <tbody class="govuk-table__body">{{range .Data.Top}}<tr class="govuk-table__row"><td class="govuk-table__cell canopy-url">{{.Host}}</td><td class="govuk-table__cell govuk-table__cell--numeric">{{.Count}}</td></tr>{{end}}</tbody>
+</table>{{else}}<p class="govuk-body">Nothing has been blocked today.</p>{{end}}
+{{end}}

@@ -1,0 +1,28 @@
+{{define "content"}}
+<a href="/access/admins" class="govuk-back-link">Back to administrators</a>
+<h1 class="govuk-heading-l">{{with .Data.Email}}{{.}}{{else}}Add an administrator{{end}}</h1>
+{{$v := .}}
+<form method="post" novalidate>
+  {{if not .Data.Email}}{{template "input" field $v "email" "email" "Email address" "The address they sign in with."}}{{end}}
+  {{if .Form.Error "permissions"}}<p class="govuk-error-message">{{.Form.Error "permissions"}}</p>{{end}}
+  {{range $g, $group := .Data.Groups}}
+  <fieldset class="govuk-fieldset govuk-!-margin-bottom-6">
+    <legend class="govuk-fieldset__legend govuk-fieldset__legend--m">{{$group.Name}}</legend>
+    <div class="govuk-checkboxes" data-module="govuk-checkboxes">
+      {{range $i, $o := $group.Options}}{{$id := printf "permissions-%d-%d" $g $i}}{{if and (eq $g 0) (eq $i 0)}}{{$id = "permissions"}}{{end}}
+      <div class="govuk-checkboxes__item">
+        <input class="govuk-checkboxes__input" type="checkbox" id="{{$id}}" name="permissions" value="{{$o.Value}}"{{if $v.Form.Has "permissions" $o.Value}} checked{{end}}>
+        <label class="govuk-label govuk-checkboxes__label" for="{{$id}}">{{$o.Label}}</label>
+        {{with $o.Hint}}<div class="govuk-hint govuk-checkboxes__hint">{{.}}</div>{{end}}
+      </div>{{end}}
+    </div>
+  </fieldset>
+  {{end}}
+  <button type="submit" class="govuk-button" data-module="govuk-button">Save</button>
+</form>
+{{with .Data.Email}}
+<form method="post" action="/access/admins/{{.}}/remove">
+  <button type="submit" class="govuk-button govuk-button--warning" data-module="govuk-button">Remove administrator</button>
+</form>
+{{end}}
+{{end}}

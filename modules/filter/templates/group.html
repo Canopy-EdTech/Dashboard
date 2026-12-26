@@ -1,0 +1,25 @@
+{{define "content"}}
+{{$g := .Data}}
+<a href="/filter/groups" class="govuk-back-link">Back to groups</a>
+<h1 class="govuk-heading-l">{{$g.Name}}</h1>
+{{if $g.Default}}<div class="govuk-inset-text">This group applies to everyone who is not in another group, so give it your strictest rules.</div>{{end}}
+{{if and $g.RequireSignIn $g.NoLoginPage}}<div class="govuk-warning-text"><span class="govuk-warning-text__icon" aria-hidden="true">!</span><strong class="govuk-warning-text__text"><span class="govuk-visually-hidden">Warning</span>Sign-in is required, but no sign-in page is set up. Only people recognised through RADIUS can browse.</strong></div>{{end}}
+<form method="post" action="/filter/groups/{{$g.ID}}" novalidate>
+  {{template "input" class (field . "text" "name" "Name" "") "govuk-input--width-20"}}
+  <div class="govuk-form-group"><div class="govuk-checkboxes" data-module="govuk-checkboxes"><div class="govuk-checkboxes__item">
+    <input class="govuk-checkboxes__input" id="require_sign_in" name="require_sign_in" type="checkbox" value="yes"{{if .Form.Has "require_sign_in" "yes"}} checked{{end}} aria-describedby="require-hint">
+    <label class="govuk-label govuk-checkboxes__label" for="require_sign_in">People must sign in before browsing</label>
+    <div class="govuk-hint govuk-checkboxes__hint" id="require-hint">Printers and other devices without a browser can't sign in.</div>
+  </div></div></div>
+  <button type="submit" class="govuk-button" data-module="govuk-button">Save</button>
+</form>
+<h2 class="govuk-heading-m">Networks</h2>
+{{if $g.Networks}}<dl class="govuk-summary-list">{{range $g.Networks}}<div class="govuk-summary-list__row"><dt class="govuk-summary-list__key">{{.}}</dt>
+  <dd class="govuk-summary-list__actions"><form method="post" class="canopy-inline" action="/filter/groups/{{$g.ID}}/networks/delete"><input type="hidden" name="network" value="{{.}}"><button class="canopy-link-button">Remove<span class="govuk-visually-hidden"> {{.}}</span></button></form></dd></div>{{end}}</dl>
+{{else}}<p class="govuk-body">No networks belong to this group.</p>{{end}}
+<form method="post" action="/filter/groups/{{$g.ID}}/networks" novalidate>
+  {{template "input" class (field . "text" "network" "Add a network" "For example, 10.20.0.0/16. If networks overlap, the most specific one wins.") "govuk-input--width-20"}}
+  <button type="submit" class="govuk-button govuk-button--secondary" data-module="govuk-button">Add network</button>
+</form>
+{{if not $g.Default}}<form method="post" action="/filter/groups/{{$g.ID}}/delete"><button type="submit" id="delete" class="govuk-button govuk-button--warning" data-module="govuk-button">Delete group</button></form>{{end}}
+{{end}}
