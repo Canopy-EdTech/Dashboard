@@ -32,6 +32,8 @@ type idp struct {
 	mu        sync.Mutex
 	claims    map[string]any
 	userInfo  map[string]any // served only if set
+	scopes    []string       // advertised only if set
+	scope     string         // last requested
 	nonce     string
 	challenge string
 }
@@ -49,6 +51,9 @@ func newIDP(t *testing.T, claims map[string]any) *idp {
 	mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, r *http.Request) {
 		doc := map[string]any{"issuer": p.url, "authorization_endpoint": p.url + "/auth", "token_endpoint": p.url + "/token",
 			"jwks_uri": p.url + "/keys", "id_token_signing_alg_values_supported": []string{"RS256"}}
+		if p.scopes != nil {
+			doc["scopes_supported"] = p.scopes
+		}
 		if p.userInfo != nil {
 			doc["userinfo_endpoint"] = p.url + "/userinfo"
 		}
@@ -66,7 +71,7 @@ func newIDP(t *testing.T, claims map[string]any) *idp {
 	mux.HandleFunc("/auth", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		p.mu.Lock()
-		p.nonce, p.challenge = q.Get("nonce"), q.Get("code_challenge")
+		p.nonce, p.challenge, p.scope = q.Get("nonce"), q.Get("code_challenge"), q.Get("scope")
 		p.mu.Unlock()
 		http.Redirect(w, r, q.Get("redirect_uri")+"?code=c&state="+q.Get("state"), http.StatusFound)
 	})
@@ -102,7 +107,7 @@ func newService(t *testing.T, p *idp) (*httptest.Server, *sql.DB) {
 	}
 	srv := httptest.NewUnstartedServer(nil)
 	cfg := Config{PublicURL: "http://" + srv.Listener.Addr().String(), Issuer: p.url, ClientID: "client", ClientSecret: "s",
-		UsernameClaim: "email", AllowedDomains: []string{"school.example"}}
+		UsernameClaim: "email", GroupsClaim: "groups", AllowedDomains: []string{"school.example"}}
 	s, err := New(context.Background(), cfg, db, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
@@ -208,6 +213,46 @@ func TestDetailsFromUserInfo(t *testing.T) {
 			status, to := visit(t, srv.URL+"/login?service=shop")
 			if name, _ := Redeem(context.Background(), db, "shop", to.Query().Get("code")); name != tt.want {
 				t.Fatalf("%d, signed in as %q, want %q", status, name, tt.want)
+			}
+		})
+	}
+}
+
+func TestGroups(t *testing.T) {
+	ann := func(extra map[string]any) map[string]any {
+		claims := map[string]any{"email": "ann@school.example"}
+		for k, v := range extra {
+			claims[k] = v
+		}
+		return claims
+	}
+	for name, tt := range map[string]struct {
+		claims, info map[string]any
+		scopes       []string
+		want         string
+	}{
+		"ID token":          {claims: ann(map[string]any{"groups": []any{"Teachers", "teachers", "", 5, "Chess Club"}}), want: "teachers,chess club"},
+		"one name":          {claims: ann(map[string]any{"groups": "Staff"}), want: "staff"},
+		"Nextcloud":         {info: map[string]any{"sub": "1", "email": "ann@school.example", "email_verified": true, "groups": []any{"admin"}}, scopes: []string{"openid", "groups"}, want: "admin"},
+		"only in user info": {claims: ann(nil), info: map[string]any{"sub": "1", "groups": []any{"staff"}, "email_verified": false}, want: "staff"},
+		"another user":      {claims: ann(nil), info: map[string]any{"sub": "2", "groups": []any{"staff"}}},
+		"no user info":      {claims: ann(nil)},
+		"no groups":         {claims: ann(nil), info: map[string]any{"sub": "1"}},
+		"too many":          {claims: ann(map[string]any{"_claim_names": map[string]any{"groups": "src1"}, "_claim_sources": map[string]any{"src1": map[string]any{"endpoint": "https://graph.example/"}}})},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := newIDP(t, tt.claims)
+			p.userInfo, p.scopes = tt.info, tt.scopes
+			srv, db := newService(t, p)
+			if status, to := visit(t, srv.URL+"/login?service=shop"); to.Query().Get("code") == "" {
+				t.Fatalf("not signed in: %d", status)
+			}
+			var got string
+			if err := db.QueryRow(`SELECT array_to_string(groups, ',') FROM signin.codes`).Scan(&got); err != nil || got != tt.want {
+				t.Errorf("groups %q (err %v), want %q", got, err, tt.want)
+			}
+			if asked := strings.Contains(p.scope, "groups"); asked != (tt.scopes != nil) {
+				t.Errorf("asked for %q", p.scope)
 			}
 		})
 	}

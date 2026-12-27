@@ -1,6 +1,8 @@
 {{define "content"}}
 <h1 class="govuk-heading-l">Groups</h1>
-<p class="govuk-body">Rules apply to groups. People listed under People get their own group; everyone else gets the group of the network they are on, or Default.</p>
+<p class="govuk-body">Rules apply to groups. The first of these that applies decides someone's group:</p>
+<ol class="govuk-list govuk-list--number"><li>their own entry under <a class="govuk-link" href="/filter/people">People</a></li><li>their groups at your login provider, if linked under <a class="govuk-link" href="/filter/login-groups">Login groups</a></li><li>the network they are on</li></ol>
+<p class="govuk-body">Everyone else is in Default.</p>
 <table class="govuk-table">
   <thead class="govuk-table__head"><tr class="govuk-table__row"><th scope="col" class="govuk-table__header">Group</th><th scope="col" class="govuk-table__header">Networks</th><th scope="col" class="govuk-table__header">Sign-in</th><th scope="col" class="govuk-table__header">SafeSearch</th><th scope="col" class="govuk-table__header">YouTube</th><th scope="col" class="govuk-table__header govuk-table__header--numeric">Rules</th><th scope="col" class="govuk-table__header govuk-table__header--numeric">People</th></tr></thead>
   <tbody class="govuk-table__body">{{range .Data}}<tr class="govuk-table__row">

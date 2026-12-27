@@ -165,7 +165,7 @@ func (m *Module) deleteGroup(c *dash.Ctx) error {
 	}
 	inUse := func() error {
 		form := groupForm(g)
-		form.Fail("delete", "This group can't be deleted while rules, networks or people belong to it")
+		form.Fail("delete", "This group can't be deleted while rules, networks, people or login groups belong to it")
 		return c.RenderForm("group", g.Name, form, g)
 	}
 	if g.Default {
@@ -345,5 +345,5 @@ func (m *Module) deletePerson(c *dash.Ctx) error {
 	if err != nil {
 		return err
 	}
-	return c.Done("/people", username+" now gets the group of the network they are on.")
+	return c.Done("/people", username+" no longer has a group of their own.")
 }

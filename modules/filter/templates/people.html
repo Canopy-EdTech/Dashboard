@@ -1,6 +1,6 @@
 {{define "content"}}
 <h1 class="govuk-heading-l">People</h1>
-<p class="govuk-body">People listed here keep their group on any network. You usually only need to list staff.</p>
+<p class="govuk-body">People listed here keep their group on any network, whatever their <a class="govuk-link" href="/filter/login-groups">login groups</a> are.</p>
 <form method="post" action="/filter/people" class="canopy-filters" novalidate>
   <div class="canopy-filters__row">
     {{template "input" field . "text" "username" "Username" "As they sign in, such as j.smith@school.example"}}

@@ -14,18 +14,19 @@ import (
 	"github.com/Canopy-EdTech/Dashboard/internal/pgtest"
 )
 
-// These are copies of 001_baseline.sql and 002_accept_sign_in.sql, from
-// db/migrations in the Filter repository.
+// These are copies of the files in db/migrations in the Filter repository.
 var (
 	//go:embed testdata/filter.sql
 	baseline string
 	//go:embed testdata/filter_002.sql
 	acceptSignIn string
+	//go:embed testdata/filter_003.sql
+	loginGroups string
 )
 
 // schema sets up the filter's tables as the filter does.
 var schema = `BEGIN; CREATE SCHEMA filter; SET LOCAL search_path TO filter;
-CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY); INSERT INTO schema_migrations VALUES (1), (2);` + baseline + acceptSignIn + `COMMIT;`
+CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY); INSERT INTO schema_migrations VALUES (1), (2), (3);` + baseline + acceptSignIn + loginGroups + `COMMIT;`
 
 var form = dashtest.Form
 
@@ -152,6 +153,34 @@ func TestGroupsAndPeople(t *testing.T) {
 	s.Want(t, "/filter/people/delete", form("username", "ann@school.example"), 303)
 	s.Want(t, staff+"/delete", form(), 303)
 	s.Want(t, staff, nil, 404)
+}
+
+func TestLoginGroups(t *testing.T) {
+	s, db := newSite(t)
+	s.Want(t, "/filter/groups", form("name", "Staff"), 303)
+	s.Want(t, "/filter/groups", form("name", "Sixth form"), 303)
+	if _, err := db.Exec(`INSERT INTO filter.client_sessions VALUES ('10.0.0.1', 'ann', 'oidc', '', now(), now(), now(), '{teachers,chess}')`); err != nil {
+		t.Fatal(err)
+	}
+	s.Want(t, "/filter/login-groups", nil, 200, "teachers", "chess", "No login groups are linked")
+	s.Want(t, "/filter/login-groups", form("name", " ", "group", "77"), 422, "Enter the name", "Choose a group")
+	s.Want(t, "/filter/login-groups", form("name", " Teachers ", "group", "2"), 303)
+	s.Want(t, "/filter/login-groups", form("name", "Year 12", "group", "2"), 303)
+	s.Want(t, "/filter/login-groups", form("name", "year 12", "group", "3"), 303) // moves it
+	s.Want(t, "/filter/login-groups", nil, 200, "Move up", "Sixth form", "chess")
+	order := `SELECT string_agg(name||'='||group_id, ',' ORDER BY position) FROM filter.login_groups`
+	if got := one(t, db, order); got != "teachers=2,year 12=3" {
+		t.Errorf("linked %q", got)
+	}
+	s.Want(t, "/filter/login-groups/up", form("name", "year 12"), 303)
+	s.Want(t, "/filter/login-groups/up", form("name", "year 12"), 404) // already first
+	if got := one(t, db, order); got != "year 12=3,teachers=2" {
+		t.Errorf("after moving: %q", got)
+	}
+	s.Want(t, "/filter/groups/2/delete", form(), 422, "be deleted while")
+	s.Want(t, "/filter/login-groups/delete", form("name", "teachers"), 303)
+	s.Want(t, "/filter/login-groups/delete", form("name", "teachers"), 404)
+	s.Want(t, "/filter/groups/2/delete", form(), 303)
 }
 
 func TestSettings(t *testing.T) {

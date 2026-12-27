@@ -57,6 +57,7 @@ Removing someone or changing their permissions applies at once.
 | `public_url` | How browsers reach the login service, pupils' included. Must be `https`, except on localhost |
 | `issuer`, `client_id`, `client_secret` | Your identity provider |
 | `username_claim` | What identifies people. The dashboard needs it to hold an email address |
+| `groups_claim` | Where the provider lists the groups someone is in. Usually `groups`, the default |
 | `allowed_domains` | Email domains that may sign in |
 
 `listen_addr`, `tls_cert_path`, `tls_key_path`, `database_url` and `log_level`
@@ -69,13 +70,23 @@ work as they do for the dashboard.
 - **Nextcloud** (the "OIDC Identity Provider" app): the issuer is the address of
   your Nextcloud, and users need a verified email address.
 
+Canopy Filter can put people in its groups by their groups at the provider. Link
+them in the dashboard under Filter, Login groups.
+
+- **Google** doesn't provide groups.
+- **Microsoft** only does after you add a groups claim to the ID token in the app
+  registration. It sends object IDs instead of names, and leaves groups out for
+  people in more than 200, so choose "Groups assigned to the application".
+- **Nextcloud** sends its internal group IDs, which can differ from the names it
+  shows.
+
 Signing in to one product does not sign anyone in to another: each keeps its own
 session and decides who has access.
 
 A product uses the service by adding its name and return address to
 `signin.services`, sending browsers to the `login_url` in `signin.settings` with
 `service` and `state`, and looking up the `code` they return with in
-`signin.codes`. `internal/signin/client.go` does this for programs in this
+`signin.codes`, which also lists the person's `groups`. `internal/signin/client.go` does this for programs in this
 repository. A product must check that `state` belongs to the same browser, and
 only accept codes with its own service name.
 

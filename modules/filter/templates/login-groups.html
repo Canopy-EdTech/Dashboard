@@ -1,0 +1,19 @@
+{{define "content"}}
+<h1 class="govuk-heading-l">Login groups</h1>
+<p class="govuk-body">Link the groups people have at your login provider, such as Nextcloud, to groups in the filter. If someone is in more than one, the highest in this list is used.</p>
+{{if .Data.Linked}}<table class="govuk-table">
+  <thead class="govuk-table__head"><tr class="govuk-table__row"><th scope="col" class="govuk-table__header">Login group</th><th scope="col" class="govuk-table__header">Filter group</th><th scope="col" class="govuk-table__header"><span class="govuk-visually-hidden">Actions</span></th></tr></thead>
+  <tbody class="govuk-table__body">{{range $i, $l := .Data.Linked}}<tr class="govuk-table__row"><td class="govuk-table__cell canopy-url">{{$l.Name}}</td><td class="govuk-table__cell">{{$l.Group}}</td>
+    <td class="govuk-table__cell govuk-table__cell--numeric">{{if $i}}<form method="post" class="canopy-inline" action="/filter/login-groups/up"><input type="hidden" name="name" value="{{$l.Name}}"><button class="canopy-link-button">Move up<span class="govuk-visually-hidden"> {{$l.Name}}</span></button></form> {{end}}<form method="post" class="canopy-inline" action="/filter/login-groups/delete"><input type="hidden" name="name" value="{{$l.Name}}"><button class="canopy-link-button">Remove<span class="govuk-visually-hidden"> {{$l.Name}}</span></button></form></td></tr>{{end}}</tbody>
+</table>{{else}}<p class="govuk-body">No login groups are linked yet.</p>{{end}}
+<h2 class="govuk-heading-m">Link a login group</h2>
+<form method="post" action="/filter/login-groups" novalidate>
+  {{template "input" class (field . "text" "name" "Login group" "The name your login provider sends. Linking a group again changes its filter group.") "govuk-input--width-20"}}
+  {{template "select" options (field . "" "group" "Filter group" "") .Data.Groups}}
+  <button type="submit" class="govuk-button" data-module="govuk-button">Link group</button>
+</form>
+<h2 class="govuk-heading-m">Not linked yet</h2>
+{{if .Data.Seen}}<p class="govuk-body">People who signed in recently also have these groups:</p>
+<ul class="govuk-list govuk-list--bullet">{{range .Data.Seen}}<li class="canopy-url">{{.}}</li>{{end}}</ul>
+{{else}}<p class="govuk-body">Groups appear here after someone in them signs in to the filter. If none do, your login provider isn't sending any.</p>{{end}}
+{{end}}

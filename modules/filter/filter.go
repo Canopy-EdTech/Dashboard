@@ -52,6 +52,7 @@ func (m *Module) Nav() []dash.NavItem {
 		{Path: "/rules", Label: "Rules", Permission: "rules"},
 		{Path: "/groups", Label: "Groups", Permission: "groups"},
 		{Path: "/people", Label: "People", Permission: "groups"},
+		{Path: "/login-groups", Label: "Login groups", Permission: "groups"},
 		{Path: "/settings", Label: "Settings", Permission: "settings"},
 	}
 }
@@ -66,7 +67,7 @@ func (m *Module) Templates() fs.FS {
 
 // schemaVersion is the oldest version of the filter's tables these pages work
 // with: the number of its newest migration they rely on.
-const schemaVersion = 2
+const schemaVersion = 3
 
 func (m *Module) Check(ctx context.Context) error {
 	var exists bool
@@ -111,6 +112,11 @@ func (m *Module) Routes(r *dash.Router) {
 	r.Handle("GET /people", "groups", m.people)
 	r.Handle("POST /people", "groups", m.addPerson)
 	r.Handle("POST /people/delete", "groups", m.deletePerson)
+
+	r.Handle("GET /login-groups", "groups", m.loginGroups)
+	r.Handle("POST /login-groups", "groups", m.addLoginGroup)
+	r.Handle("POST /login-groups/up", "groups", m.moveLoginGroup)
+	r.Handle("POST /login-groups/delete", "groups", m.deleteLoginGroup)
 
 	r.Handle("GET /settings", "settings", m.settings)
 	r.Handle("POST /settings/history", "settings", m.saveHistory)

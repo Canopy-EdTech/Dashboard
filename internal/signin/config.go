@@ -25,6 +25,9 @@ type Config struct {
 	ClientSecret string `json:"client_secret"`
 	// UsernameClaim is the ID token claim holding the user's email address.
 	UsernameClaim string `json:"username_claim"`
+	// GroupsClaim holds the names of the groups the user is in at the identity
+	// provider. Products can use them to decide what the person may do.
+	GroupsClaim string `json:"groups_claim"`
 	// AllowedDomains are the email domains that may sign in. Without this,
 	// anyone with a personal Google account could.
 	AllowedDomains []string `json:"allowed_domains"`
@@ -32,7 +35,7 @@ type Config struct {
 
 // LoadConfig reads and validates the config file at path.
 func LoadConfig(path string) (Config, error) {
-	cfg := Config{ListenAddr: ":8443", LogLevel: "info", UsernameClaim: "email"}
+	cfg := Config{ListenAddr: ":8443", LogLevel: "info", UsernameClaim: "email", GroupsClaim: "groups"}
 	if err := config.Decode(path, &cfg); err != nil {
 		return cfg, err
 	}

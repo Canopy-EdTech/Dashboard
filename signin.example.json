@@ -9,5 +9,6 @@
 	"client_id": "CHANGE_ME",
 	"client_secret": "CHANGE_ME",
 	"username_claim": "email",
+	"groups_claim": "groups",
 	"allowed_domains": ["school.example"]
 }

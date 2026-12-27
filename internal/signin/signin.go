@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
+	"github.com/lib/pq"
 	"golang.org/x/oauth2"
 )
 
@@ -38,6 +39,12 @@ const (
 // maxParameter bounds what is carried through a sign-in; browsers reject large
 // cookies and long URLs.
 const maxParameter = 2000
+
+// Limits on what is stored about someone's groups.
+const (
+	maxGroups    = 1000
+	maxGroupName = 200 // bytes
+)
 
 // Service handles /login and /callback.
 type Service struct {
@@ -71,12 +78,24 @@ func (s *Service) connect(ctx context.Context) (*oidc.Provider, *oauth2.Config, 
 		}
 		s.provider = provider
 	}
+	scopes := []string{oidc.ScopeOpenID, "email", "profile"}
+	// Some providers, Nextcloud among them, only list groups when asked with a
+	// scope of the same name. Others reject scopes they don't know.
+	var supported struct {
+		Scopes []string `json:"scopes_supported"`
+	}
+	if err := s.provider.Claims(&supported); err != nil {
+		return nil, nil, fmt.Errorf("read provider details: %w", err)
+	}
+	if s.cfg.GroupsClaim != "" && !slices.Contains(scopes, s.cfg.GroupsClaim) && slices.Contains(supported.Scopes, s.cfg.GroupsClaim) {
+		scopes = append(scopes, s.cfg.GroupsClaim)
+	}
 	return s.provider, &oauth2.Config{
 		ClientID:     s.cfg.ClientID,
 		ClientSecret: s.cfg.ClientSecret,
 		Endpoint:     s.provider.Endpoint(),
 		RedirectURL:  s.cfg.PublicURL + "/callback",
-		Scopes:       []string{oidc.ScopeOpenID, "email", "profile"},
+		Scopes:       scopes,
 	}, nil
 }
 
@@ -165,7 +184,7 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
 	defer cancel()
-	username, err := s.identify(ctx, query.Get("code"), a)
+	username, groups, err := s.identify(ctx, query.Get("code"), a)
 	if err != nil {
 		s.logger.Warn("Sign-in rejected", "error", err)
 		s.fail(w, http.StatusForbidden, "You could not be signed in. Make sure you are using your school account.")
@@ -178,7 +197,7 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	code := rand.Text()
-	if err := s.saveCode(ctx, code, a.Service, username); err != nil {
+	if err := s.saveCode(ctx, code, a.Service, username, groups); err != nil {
 		s.unavailable(w, err)
 		return
 	}
@@ -196,13 +215,13 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 }
 
 // saveCode stores a code and clears out expired ones.
-func (s *Service) saveCode(ctx context.Context, code, service, username string) error {
+func (s *Service) saveCode(ctx context.Context, code, service, username string, groups []string) error {
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM signin.codes WHERE expires_at < now()`); err != nil {
 		return err
 	}
 	_, err := s.db.ExecContext(ctx, `
-INSERT INTO signin.codes (code_hash, service, username, expires_at) VALUES ($1, $2, $3, now() + make_interval(secs => $4))`,
-		hashCode(code), service, username, codeLifetime.Seconds())
+INSERT INTO signin.codes (code_hash, service, username, expires_at, groups) VALUES ($1, $2, $3, now() + make_interval(secs => $4), $5)`,
+		hashCode(code), service, username, codeLifetime.Seconds(), pq.Array(groups))
 	return err
 }
 
@@ -230,52 +249,92 @@ func (s *Service) cookie(state, value string, maxAge int) *http.Cookie {
 }
 
 // identify exchanges the provider's code and returns the verified username.
-func (s *Service) identify(ctx context.Context, code string, a attempt) (string, error) {
+func (s *Service) identify(ctx context.Context, code string, a attempt) (username string, groups []string, err error) {
 	provider, oauth, err := s.connect(ctx)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	token, err := oauth.Exchange(ctx, code, oauth2.VerifierOption(a.Verifier))
 	if err != nil {
-		return "", fmt.Errorf("exchange code: %w", err)
+		return "", nil, fmt.Errorf("exchange code: %w", err)
 	}
 	raw, ok := token.Extra("id_token").(string)
 	if !ok {
-		return "", errors.New("identity provider returned no ID token")
+		return "", nil, errors.New("identity provider returned no ID token")
 	}
 	idToken, err := provider.Verifier(&oidc.Config{ClientID: s.cfg.ClientID}).Verify(ctx, raw)
 	if err != nil {
-		return "", fmt.Errorf("verify ID token: %w", err)
+		return "", nil, fmt.Errorf("verify ID token: %w", err)
 	}
 	if subtle.ConstantTimeCompare([]byte(idToken.Nonce), []byte(a.Nonce)) != 1 {
-		return "", errors.New("ID token belongs to another sign-in")
+		return "", nil, errors.New("ID token belongs to another sign-in")
 	}
 	var claims map[string]any
 	if err := idToken.Claims(&claims); err != nil {
-		return "", fmt.Errorf("read claims: %w", err)
+		return "", nil, fmt.Errorf("read claims: %w", err)
 	}
 
 	// Many providers, Nextcloud among them, only put the user's details in
 	// the UserInfo response.
-	if _, ok := claims[s.cfg.UsernameClaim]; !ok {
-		info, err := provider.UserInfo(ctx, oauth2.StaticTokenSource(token))
-		if err != nil {
-			return "", fmt.Errorf("claim %q is not in the ID token, and fetching user info failed: %w", s.cfg.UsernameClaim, err)
-		}
-		if info.Subject != idToken.Subject {
-			return "", errors.New("user info belongs to another user")
-		}
-		var extra map[string]any
-		if err := info.Claims(&extra); err != nil {
-			return "", fmt.Errorf("read user info: %w", err)
-		}
-		for name, value := range extra {
-			if _, ok := claims[name]; !ok { // the signed token takes precedence
-				claims[name] = value
+	_, hasName := claims[s.cfg.UsernameClaim]
+	_, hasGroups := claims[s.cfg.GroupsClaim]
+	wantGroups := !hasGroups && s.cfg.GroupsClaim != "" && s.cfg.Issuer != googleIssuer // which has none
+	if !hasName || wantGroups {
+		extra, err := userInfo(ctx, provider, token, idToken.Subject)
+		switch {
+		case err == nil && hasName:
+			claims[s.cfg.GroupsClaim] = extra[s.cfg.GroupsClaim]
+		case err == nil:
+			for name, value := range extra {
+				if _, ok := claims[name]; !ok { // the signed token takes precedence
+					claims[name] = value
+				}
 			}
+		case hasName: // groups are optional
+			s.logger.Warn("Could not look up someone's groups", "error", err)
+		default:
+			return "", nil, fmt.Errorf("claim %q is not in the ID token: %w", s.cfg.UsernameClaim, err)
 		}
 	}
-	return s.username(claims)
+	if username, err = s.username(claims); err != nil {
+		return "", nil, err
+	}
+	if sources, _ := claims["_claim_names"].(map[string]any); sources[s.cfg.GroupsClaim] != nil {
+		s.logger.Warn("The identity provider left out someone's groups because there are too many", "username", username)
+	}
+	return username, groupNames(claims[s.cfg.GroupsClaim]), nil
+}
+
+func userInfo(ctx context.Context, provider *oidc.Provider, token *oauth2.Token, subject string) (map[string]any, error) {
+	info, err := provider.UserInfo(ctx, oauth2.StaticTokenSource(token))
+	if err != nil {
+		return nil, fmt.Errorf("fetch user info: %w", err)
+	}
+	if info.Subject != subject {
+		return nil, errors.New("user info belongs to another user")
+	}
+	var claims map[string]any
+	if err := info.Claims(&claims); err != nil {
+		return nil, fmt.Errorf("read user info: %w", err)
+	}
+	return claims, nil
+}
+
+// groupNames reads a claim that holds one name or a list of them.
+func groupNames(claim any) []string {
+	list, ok := claim.([]any)
+	if !ok {
+		list = []any{claim}
+	}
+	names := []string{}
+	for _, item := range list {
+		name, _ := item.(string)
+		name = strings.ToLower(strings.TrimSpace(name))
+		if name != "" && len(name) <= maxGroupName && !strings.Contains(name, "\x00") && !slices.Contains(names, name) && len(names) < maxGroups {
+			names = append(names, name)
+		}
+	}
+	return names
 }
 
 // username checks that the claims describe a school account.
