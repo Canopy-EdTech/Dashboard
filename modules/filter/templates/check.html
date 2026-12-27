@@ -1,0 +1,32 @@
+{{define "action"}}{{if eq . "block"}}<strong class="govuk-tag govuk-tag--red">Block</strong>{{else if eq . "accept_sign_in"}}<strong class="govuk-tag govuk-tag--turquoise">Accept with sign in</strong>{{else}}<strong class="govuk-tag govuk-tag--green">Accept</strong>{{end}}{{end}}
+{{define "periods"}}{{range $i, $p := .}}{{if $i}}<br>{{end}}{{$p}}{{else}}<strong class="govuk-tag govuk-tag--yellow">Never</strong>{{end}}{{end}}
+{{define "rule-summary"}}{{template "action" .Action}} <a class="govuk-link canopy-url" href="/filter/rules/{{.ID}}">{{.Pattern}}</a>{{end}}
+{{define "content"}}
+<h1 class="govuk-heading-l">Check a website</h1>
+<p class="govuk-body">See what the filter does with a website, and which rule decides it.</p>
+<form method="get" class="canopy-filters" novalidate>
+  {{template "input" field . "text" "site" "Website" "For example, example.com. You can paste a full address."}}
+  <div class="canopy-filters__row">
+    {{template "select" options (field . "" "group" "Group" "") .Data.Groups}}
+    {{if .Data.People}}{{template "input" field . "text" "person" "Or a person" "Their username. This is used instead of the group."}}{{end}}
+    {{template "input" field . "datetime-local" "when" "Date and time" ""}}
+  </div>
+  <button type="submit" class="govuk-button" data-module="govuk-button">Check</button>
+</form>
+{{with .Data.Result}}
+<h2 class="govuk-heading-m"><span class="canopy-url">{{.Host}}</span>: {{if eq .Outcome "block"}}blocked{{else if eq .Outcome "accept"}}allowed, and not inspected{{else if eq .Outcome "accept_sign_in"}}allowed after signing in, and not inspected{{else if eq .Outcome "login"}}always allowed{{else}}allowed, but pages are inspected{{end}}</h2>
+{{if eq .Outcome "login"}}<p class="govuk-body">This is your login page. The filter never blocks it, so that people can sign in.</p>{{end}}
+{{if eq .Outcome "inspect"}}<p class="govuk-body">No rule for this website applies.{{if .Keywords}} Pages on it are still blocked if they contain a blocked word or phrase. Number in force for this group: {{.Keywords}}.{{else}} This group has no blocked words or phrases at this time either.{{end}}</p>{{end}}
+{{if and .SignInFirst (or (eq .Outcome "block") (eq .Outcome "inspect"))}}<div class="govuk-inset-text">This group requires people to sign in first. Once they do, their own group's rules apply, which may be different.</div>{{end}}
+<dl class="govuk-summary-list">
+  <div class="govuk-summary-list__row"><dt class="govuk-summary-list__key">Group</dt><dd class="govuk-summary-list__value">{{.Group}}{{with .GroupReason}}, because {{.}}{{end}}</dd></div>
+  <div class="govuk-summary-list__row"><dt class="govuk-summary-list__key">When</dt><dd class="govuk-summary-list__value">{{.When.Format "Monday 2 January 2006, 15:04"}}</dd></div>
+  {{with .Rule}}<div class="govuk-summary-list__row"><dt class="govuk-summary-list__key">Decided by</dt><dd class="govuk-summary-list__value">{{template "rule-summary" .}}<br>{{template "periods" .Periods}}</dd></div>{{end}}
+</dl>
+{{if .Others}}<h3 class="govuk-heading-s">Other rules for this website</h3>
+<table class="govuk-table">
+  <thead class="govuk-table__head"><tr class="govuk-table__row"><th scope="col" class="govuk-table__header">Rule</th><th scope="col" class="govuk-table__header">When</th><th scope="col" class="govuk-table__header">Why it wasn't used</th></tr></thead>
+  <tbody class="govuk-table__body">{{range .Others}}<tr class="govuk-table__row"><td class="govuk-table__cell">{{template "rule-summary" .}}</td><td class="govuk-table__cell">{{template "periods" .Periods}}</td><td class="govuk-table__cell">{{.Why}}</td></tr>{{end}}</tbody>
+</table>{{end}}
+{{end}}
+{{end}}

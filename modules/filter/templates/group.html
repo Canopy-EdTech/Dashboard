@@ -1,3 +1,4 @@
+{{define "periods"}}{{range $i, $p := .}}{{if $i}}<br>{{end}}{{$p}}{{else}}<strong class="govuk-tag govuk-tag--yellow">Never</strong>{{end}}{{end}}
 {{define "content"}}
 {{$g := .Data}}
 <a href="/filter/groups" class="govuk-back-link">Back to groups</a>
@@ -27,5 +28,14 @@
   {{template "input" class (field . "text" "network" "Add a network" "For example, 10.20.0.0/16. If networks overlap, the most specific one wins.") "govuk-input--width-20"}}
   <button type="submit" class="govuk-button govuk-button--secondary" data-module="govuk-button">Add network</button>
 </form>
+{{if $g.ShowRules}}<h2 class="govuk-heading-m" id="rules">Rules</h2>
+<p class="govuk-body"><a class="govuk-link" href="/filter/rules/new?group={{$g.ID}}">Add a rule for this group</a> or <a class="govuk-link" href="/filter/check?group={{$g.ID}}">check a website</a></p>
+{{range $list := $g.RuleLists}}<table class="govuk-table">
+  <caption class="govuk-table__caption govuk-table__caption--s">{{if eq .Action "block"}}Blocked{{else if eq .Action "accept"}}Accepted{{else}}Accepted with sign in{{end}} ({{.Total}})</caption>
+  <thead class="govuk-table__head"><tr class="govuk-table__row"><th scope="col" class="govuk-table__header">Website or phrase</th><th scope="col" class="govuk-table__header">When</th></tr></thead>
+  <tbody class="govuk-table__body">{{range .Rules}}<tr class="govuk-table__row"><td class="govuk-table__cell canopy-url"><a class="govuk-link" href="/filter/rules/{{.ID}}">{{.Pattern}}</a>{{if eq .Type "keyword"}} <span class="govuk-hint govuk-!-font-size-16">phrase</span>{{end}}</td><td class="govuk-table__cell">{{template "periods" .Periods}}</td></tr>{{end}}</tbody>
+</table>
+{{if gt .Total (len .Rules)}}<p class="govuk-body"><a class="govuk-link" href="/filter/rules?group={{$g.ID}}&amp;action={{.Action}}">See all {{.Total}}</a></p>{{end}}
+{{else}}<p class="govuk-body">No rules apply to this group, so nothing is blocked for it.</p>{{end}}{{end}}
 {{if not $g.Default}}<form method="post" action="/filter/groups/{{$g.ID}}/delete"><button type="submit" id="delete" class="govuk-button govuk-button--warning" data-module="govuk-button">Delete group</button></form>{{end}}
 {{end}}

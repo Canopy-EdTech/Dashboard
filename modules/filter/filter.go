@@ -50,6 +50,7 @@ func (m *Module) Nav() []dash.NavItem {
 		{Path: "/", Label: "Overview", Permission: dash.Any},
 		{Path: "/logs", Label: "Browsing history", Permission: "logs"},
 		{Path: "/rules", Label: "Rules", Permission: "rules"},
+		{Path: "/check", Label: "Check a website", Permission: "rules"},
 		{Path: "/groups", Label: "Groups", Permission: "groups"},
 		{Path: "/people", Label: "People", Permission: "groups"},
 		{Path: "/login-groups", Label: "Login groups", Permission: "groups"},
@@ -100,6 +101,8 @@ func (m *Module) Routes(r *dash.Router) {
 	r.Handle("POST /rules/{id}/delete", "rules", m.deleteRule)
 	r.Handle("POST /rules/{id}/times", "rules", m.addTime)
 	r.Handle("POST /rules/{id}/times/delete", "rules", m.deleteTime)
+
+	r.Handle("GET /check", "rules", m.check)
 
 	r.Handle("GET /groups", "groups", m.groups)
 	r.Handle("POST /groups", "groups", m.createGroup)

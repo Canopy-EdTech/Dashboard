@@ -135,23 +135,17 @@ func (m *Module) rules(c *dash.Ctx) error {
 	if !validOption(groups, group) {
 		group = ""
 	}
-	rows, err := m.db.QueryContext(c.Context(), ruleColumns+`
+	actions := append([]dash.Option{{Label: "All actions"}}, actionOptions...)
+	action := form.Get("action")
+	if !validOption(actions, action) {
+		action = ""
+	}
+	rules, err := m.queryRules(c.Context(), `
 WHERE r.pattern ILIKE $1 AND ($2 = '' OR EXISTS (SELECT 1 FROM filter.rule_groups rg WHERE rg.rule_id = r.id AND rg.group_id::text = $2))
+  AND ($5 = '' OR r.action = $5)
 ORDER BY lower(r.pattern), r.id LIMIT $3 OFFSET $4`,
-		"%"+escapeLike(form.Get("search"))+"%", group, rulePageSize+1, (page-1)*rulePageSize)
+		"%"+escapeLike(form.Get("search"))+"%", group, rulePageSize+1, (page-1)*rulePageSize, action)
 	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	var rules []ruleRow
-	for rows.Next() {
-		r, err := scanRule(rows.Scan)
-		if err != nil {
-			return err
-		}
-		rules = append(rules, r)
-	}
-	if err := rows.Err(); err != nil {
 		return err
 	}
 	next := ""
@@ -160,7 +154,7 @@ ORDER BY lower(r.pattern), r.id LIMIT $3 OFFSET $4`,
 		query.Set("page", strconv.Itoa(page+1))
 		next = "/filter/rules?" + query.Encode()
 	}
-	return c.RenderForm("rules", "Rules", form, map[string]any{"Rules": rules, "Groups": groups, "Next": next})
+	return c.RenderForm("rules", "Rules", form, map[string]any{"Rules": rules, "Groups": groups, "Actions": actions, "Next": next})
 }
 
 func (m *Module) rule(c *dash.Ctx) (ruleRow, error) {
@@ -186,7 +180,11 @@ func (m *Module) showRule(c *dash.Ctx, form *dash.Form, rule *ruleRow) error {
 }
 
 func (m *Module) newRule(c *dash.Ctx) error {
-	return m.showRule(c, dash.NewForm("type", "domain", "action", "block", "when", "always", "groups", strconv.Itoa(defaultGroup)), nil)
+	group := c.R.URL.Query().Get("group")
+	if group == "" {
+		group = strconv.Itoa(defaultGroup)
+	}
+	return m.showRule(c, dash.NewForm("type", "domain", "action", "block", "when", "always", "groups", group), nil)
 }
 
 func ruleForm(r ruleRow) *dash.Form {

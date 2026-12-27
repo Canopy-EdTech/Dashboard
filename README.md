@@ -12,8 +12,8 @@ devices can reach the login page without being able to reach the dashboard.
 
 ## What it does
 
-- **Filter**: overview, browsing history search, rules with times, groups,
-  networks, people, and settings.
+- **Filter**: overview, browsing history search, rules with times, a check of
+  what happens to a website and why, groups, networks, people, and settings.
 - **Access**: who can use the dashboard, what each of them can do, and an audit
   log of every change and every browsing history search.
 
@@ -36,7 +36,7 @@ products' tables.
 | `public_url` | How browsers reach the dashboard. Must be `https`, except on localhost |
 | `tls_cert_path`, `tls_key_path` | Serve HTTPS directly. Leave empty behind a reverse proxy, which must pass on the original `Host` |
 | `database_url` | The shared Postgres database |
-| `timezone` | Zone that times are shown in |
+| `timezone` | Zone that times are shown in. Use the same as in the filter's config, or **Check a website** gets the times of rules wrong |
 | `owners` | Email addresses that always have full access. Everyone else is added under Access |
 | `modules` | Products to show |
 

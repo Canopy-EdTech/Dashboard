@@ -5,6 +5,7 @@
   <div class="canopy-filters__row">
     {{template "input" field . "text" "search" "Website, word or phrase" ""}}
     {{template "select" options (field . "" "group" "Group" "") .Data.Groups}}
+    {{template "select" options (field . "" "action" "Action" "") .Data.Actions}}
   </div>
   <button type="submit" class="govuk-button govuk-button--secondary" data-module="govuk-button">Find</button>
 </form>

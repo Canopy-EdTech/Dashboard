@@ -31,6 +31,10 @@ type groupRow struct {
 	Networks             []string
 	Rules, People        int
 	Default, NoLoginPage bool
+
+	// Only filled for the group page, for those who may manage rules.
+	ShowRules bool
+	RuleLists []ruleList
 }
 
 const groupColumns = `
@@ -99,7 +103,13 @@ func (m *Module) group(c *dash.Ctx) (groupRow, error) {
 	if err != nil {
 		return groupRow{}, err
 	}
-	return scanGroup(m.db.QueryRowContext(c.Context(), groupColumns+` WHERE g.id = $1`, id).Scan)
+	g, err := scanGroup(m.db.QueryRowContext(c.Context(), groupColumns+` WHERE g.id = $1`, id).Scan)
+	if err != nil || !c.Admin.Can("filter.rules") {
+		return g, err
+	}
+	g.ShowRules = true
+	g.RuleLists, err = m.groupRules(c.Context(), g.ID)
+	return g, err
 }
 
 func groupForm(g groupRow) *dash.Form {
