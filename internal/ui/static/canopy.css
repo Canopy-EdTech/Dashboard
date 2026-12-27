@@ -31,3 +31,5 @@
 .canopy-filters__row { display: flex; flex-wrap: wrap; gap: 0 20px; }
 .canopy-filters__row > * { flex: 1 1 180px; }
 .govuk-tag { max-width: none; }
+/* Pages without a footer. */
+.canopy-plain { background-color: #fff; }

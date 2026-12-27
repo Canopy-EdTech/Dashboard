@@ -18,10 +18,8 @@ import (
 	"time"
 
 	"github.com/Canopy-EdTech/Dashboard/internal/auth"
+	"github.com/Canopy-EdTech/Dashboard/internal/ui"
 )
-
-//go:embed static
-var static embed.FS
 
 //go:embed templates
 var shared embed.FS
@@ -88,7 +86,7 @@ func New(db *sql.DB, authenticator Authenticator, loc *time.Location, logger *sl
 		m.Routes(&Router{server: s, module: m})
 	}
 
-	s.mux.Handle("GET /static/", cache(http.FileServerFS(static)))
+	s.mux.Handle("GET /static/", ui.Static())
 	s.mux.Handle("GET /{$}", s.page(nil, func(c *Ctx) error { return c.Render("home", "Home", nil) }))
 	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprintln(w, "ok") })
 	s.mux.HandleFunc("GET /auth/login", s.login)
@@ -111,13 +109,6 @@ func headers(next http.Handler) http.Handler {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "same-origin")
 		h.Set("Cache-Control", "no-store") // pages contain pupils' data
-		next.ServeHTTP(w, r)
-	})
-}
-
-func cache(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "public, max-age=3600")
 		next.ServeHTTP(w, r)
 	})
 }

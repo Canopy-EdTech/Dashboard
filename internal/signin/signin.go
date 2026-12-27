@@ -10,6 +10,7 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"database/sql"
+	_ "embed" // for message.html
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -23,6 +24,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Canopy-EdTech/Dashboard/internal/ui"
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/lib/pq"
 	"golang.org/x/oauth2"
@@ -104,7 +106,11 @@ func (s *Service) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /login", s.login)
 	mux.HandleFunc("GET /callback", s.callback)
+	mux.Handle("GET /static/", ui.Static())
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprintln(w, "ok") })
+	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
+		s.message(w, http.StatusNotFound, "Page not found", "There is nothing at this address.")
+	})
 	return mux
 }
 
@@ -362,20 +368,24 @@ func (s *Service) username(claims map[string]any) (string, error) {
 	return name, nil
 }
 
-var failPage = template.Must(template.New("").Parse(`<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Sign in – Canopy</title></head>
-<body style="font-family:arial,sans-serif;max-width:40rem;margin:3rem auto;padding:0 1rem">
-<h1>You are not signed in</h1><p>{{.}}</p></body></html>
-`))
+//go:embed message.html
+var messageHTML string
+
+var messagePage = template.Must(template.New("message").Parse(messageHTML))
 
 func (s *Service) unavailable(w http.ResponseWriter, err error) {
 	s.logger.Error("Sign-in is unavailable", "error", err)
 	s.fail(w, http.StatusServiceUnavailable, "Sign-in is unavailable. Please try again in a moment.")
 }
 
-func (s *Service) fail(w http.ResponseWriter, status int, message string) {
+func (s *Service) fail(w http.ResponseWriter, status int, text string) {
+	s.message(w, status, "You are not signed in", text)
+}
+
+func (s *Service) message(w http.ResponseWriter, status int, title, text string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'")
 	w.WriteHeader(status)
-	_ = failPage.Execute(w, message)
+	_ = messagePage.Execute(w, struct{ Title, Text string }{title, text})
 }

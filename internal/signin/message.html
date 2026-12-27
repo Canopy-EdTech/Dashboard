@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en" class="govuk-template canopy-plain">
+<head>
+  <meta charset="utf-8">
+  <title>{{.Title}} – Canopy</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#006d77">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/static/govuk-frontend.min.css">
+  <link rel="stylesheet" href="/static/canopy.css">
+</head>
+<body class="govuk-template__body">
+  <header class="canopy-header">
+    <div class="govuk-width-container canopy-header__inner"><img class="canopy-header__logo" src="/static/logo.png" alt="Canopy"></div>
+  </header>
+  <div class="govuk-width-container">
+    <main class="govuk-main-wrapper">
+      <div class="govuk-grid-row"><div class="govuk-grid-column-two-thirds">
+        <h1 class="govuk-heading-xl">{{.Title}}</h1>
+        <p class="govuk-body-l">{{.Text}}</p>
+      </div></div>
+    </main>
+  </div>
+</body>
+</html>

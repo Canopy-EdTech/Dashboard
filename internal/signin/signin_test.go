@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/cookiejar"
@@ -163,6 +164,21 @@ func TestSignIn(t *testing.T) {
 	}
 	if _, err := Redeem(ctx, db, "shop", q.Get("code")); !errors.Is(err, ErrInvalidCode) {
 		t.Errorf("the code worked twice: %v", err)
+	}
+}
+
+func TestPagesHaveTheirStyles(t *testing.T) {
+	srv, _ := newService(t, newIDP(t, nil))
+	for path, want := range map[string]int{"/login": 400, "/callback": 400, "/nothing": 404, "/static/canopy.css": 200, "/static/logo.png": 200, "/static/govuk-frontend.min.css": 200} {
+		resp, err := http.Get(srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != want || want != 200 && !strings.Contains(string(body), "/static/canopy.css") {
+			t.Errorf("%s: %d %.200s", path, resp.StatusCode, body)
+		}
 	}
 }
 
