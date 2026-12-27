@@ -39,7 +39,7 @@ func (m *Module) Description() string { return "Website rules, groups and browsi
 func (m *Module) Permissions() []dash.Permission {
 	return []dash.Permission{
 		{ID: "logs", Label: "Search browsing history", Hint: "Every search is recorded in the audit log."},
-		{ID: "rules", Label: "Manage rules"},
+		{ID: "rules", Label: "Manage rules and unblock requests"},
 		{ID: "groups", Label: "Manage groups, networks and people"},
 		{ID: "settings", Label: "Manage settings", Hint: "Includes how long browsing history is kept."},
 	}
@@ -50,6 +50,7 @@ func (m *Module) Nav() []dash.NavItem {
 		{Path: "/", Label: "Overview", Permission: dash.Any},
 		{Path: "/logs", Label: "Browsing history", Permission: "logs"},
 		{Path: "/rules", Label: "Rules", Permission: "rules"},
+		{Path: "/unblock", Label: "Unblock requests", Permission: "rules"},
 		{Path: "/check", Label: "Check a website", Permission: "rules"},
 		{Path: "/groups", Label: "Groups", Permission: "groups"},
 		{Path: "/people", Label: "People", Permission: "groups"},
@@ -68,7 +69,7 @@ func (m *Module) Templates() fs.FS {
 
 // schemaVersion is the oldest version of the filter's tables these pages work
 // with: the number of its newest migration they rely on.
-const schemaVersion = 3
+const schemaVersion = 4
 
 func (m *Module) Check(ctx context.Context) error {
 	var exists bool
@@ -104,6 +105,11 @@ func (m *Module) Routes(r *dash.Router) {
 
 	r.Handle("GET /check", "rules", m.check)
 
+	r.Handle("GET /unblock", "rules", m.unblockRequests)
+	r.Handle("GET /unblock/{id}", "rules", m.unblockRequest)
+	r.Handle("POST /unblock/{id}/approve", "rules", m.approveRequest)
+	r.Handle("POST /unblock/{id}/refuse", "rules", m.refuseRequest)
+
 	r.Handle("GET /groups", "groups", m.groups)
 	r.Handle("POST /groups", "groups", m.createGroup)
 	r.Handle("GET /groups/{id}", "groups", m.editGroup)
@@ -131,6 +137,7 @@ func (m *Module) overview(c *dash.Ctx) error {
 	midnight := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, c.Loc)
 	var data struct {
 		Visits, Blocks, SignedIn, Dropped int64
+		Waiting                           int64 // unblock requests, for those who answer them
 		Top                               []struct {
 			Host  string
 			Count int64
@@ -142,6 +149,11 @@ SELECT count(*) FILTER (WHERE kind = 'visit'), count(*) FILTER (WHERE kind = 'bl
        (SELECT COALESCE(sum(dropped), 0) FROM filter.access_log_gaps WHERE recorded_at > now() - interval '7 days')
 FROM filter.access_log WHERE logged_at >= $1`, midnight).Scan(&data.Visits, &data.Blocks, &data.SignedIn, &data.Dropped); err != nil {
 		return err
+	}
+	if c.Admin.Can("filter.rules") {
+		if err := m.db.QueryRowContext(c.Context(), `SELECT count(*) FROM filter.unblock_requests WHERE status = 'pending'`).Scan(&data.Waiting); err != nil {
+			return err
+		}
 	}
 	rows, err := m.db.QueryContext(c.Context(), `
 SELECT host, count(*) FROM filter.access_log WHERE logged_at >= $1 AND kind = 'block' GROUP BY host ORDER BY count(*) DESC, host LIMIT 10`, midnight)

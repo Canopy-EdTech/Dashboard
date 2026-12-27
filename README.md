@@ -12,8 +12,8 @@ devices can reach the login page without being able to reach the dashboard.
 
 ## What it does
 
-- **Filter**: overview, browsing history search, rules with times, a check of
-  what happens to a website and why, groups, networks, people, and settings.
+- **Filter**: overview, browsing history search, rules with times, unblock
+  requests from the block page, a check of what happens to a website and why, groups, networks, people, and settings.
 - **Access**: who can use the dashboard, what each of them can do, and an audit
   log of every change and every browsing history search.
 

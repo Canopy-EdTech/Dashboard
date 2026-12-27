@@ -22,11 +22,13 @@ var (
 	acceptSignIn string
 	//go:embed testdata/filter_003.sql
 	loginGroups string
+	//go:embed testdata/filter_004.sql
+	unblockRequests string
 )
 
 // schema sets up the filter's tables as the filter does.
 var schema = `BEGIN; CREATE SCHEMA filter; SET LOCAL search_path TO filter;
-CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY); INSERT INTO schema_migrations VALUES (1), (2), (3);` + baseline + acceptSignIn + loginGroups + `COMMIT;`
+CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY); INSERT INTO schema_migrations VALUES (1), (2), (3), (4);` + baseline + acceptSignIn + loginGroups + unblockRequests + `COMMIT;`
 
 var form = dashtest.Form
 

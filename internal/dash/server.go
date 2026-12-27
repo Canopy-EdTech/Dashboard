@@ -310,6 +310,12 @@ func (c *Ctx) Done(path, message string) error {
 	return nil
 }
 
+// Redirect goes to another page of this module.
+func (c *Ctx) Redirect(path string) error {
+	http.Redirect(c.W, c.R, "/"+c.module.ID()+path, http.StatusSeeOther)
+	return nil
+}
+
 // Change runs fn in a transaction and records it in the audit log. Either both
 // happen or neither does.
 func (c *Ctx) Change(action, target string, details map[string]any, fn func(tx *sql.Tx) error) error {

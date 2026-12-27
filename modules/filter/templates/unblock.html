@@ -1,0 +1,24 @@
+{{define "who"}}{{if .Person}}{{.Person}}{{else}}Not signed in{{end}}<br><span class="govuk-hint govuk-!-font-size-16">{{with .IP}}{{.}}, {{end}}{{.Group}}</span>{{end}}
+{{define "content"}}
+<h1 class="govuk-heading-l">Unblock requests</h1>
+<form method="get" class="canopy-filters" novalidate>
+  {{template "input" class (field . "text" "id" "Look up a request ID" "Shown on the block page, like ABCD-EFGH-2345") "govuk-input--width-20"}}
+  <button type="submit" class="govuk-button govuk-button--secondary" data-module="govuk-button">Look up</button>
+</form>
+<h2 class="govuk-heading-m">Waiting for an answer</h2>
+{{if .Data.Pending}}<div class="canopy-scroll"><table class="govuk-table">
+  <thead class="govuk-table__head"><tr class="govuk-table__row"><th scope="col" class="govuk-table__header">Website</th><th scope="col" class="govuk-table__header">Who</th><th scope="col" class="govuk-table__header">Why it was blocked</th><th scope="col" class="govuk-table__header">Asked</th></tr></thead>
+  <tbody class="govuk-table__body">{{range .Data.Pending}}<tr class="govuk-table__row">
+    <td class="govuk-table__cell canopy-url"><a class="govuk-link" href="/filter/unblock/{{.ID}}">{{.Host}}</a></td>
+    <td class="govuk-table__cell canopy-url">{{template "who" .}}</td><td class="govuk-table__cell canopy-url">{{.Reason}}</td><td class="govuk-table__cell">{{time .RequestedAt}}</td>
+  </tr>{{end}}</tbody>
+</table></div>{{else}}<p class="govuk-body">No requests are waiting.</p>{{end}}
+{{if .Data.Answered}}<h2 class="govuk-heading-m">Answered recently</h2>
+<div class="canopy-scroll"><table class="govuk-table">
+  <thead class="govuk-table__head"><tr class="govuk-table__row"><th scope="col" class="govuk-table__header">Website</th><th scope="col" class="govuk-table__header">Who</th><th scope="col" class="govuk-table__header">Answer</th></tr></thead>
+  <tbody class="govuk-table__body">{{range .Data.Answered}}<tr class="govuk-table__row">
+    <td class="govuk-table__cell canopy-url"><a class="govuk-link" href="/filter/unblock/{{.ID}}">{{.Host}}</a></td><td class="govuk-table__cell canopy-url">{{template "who" .}}</td>
+    <td class="govuk-table__cell canopy-url">{{if eq .Status "approved"}}<strong class="govuk-tag govuk-tag--green">Approved</strong>{{else}}<strong class="govuk-tag govuk-tag--red">Refused</strong>{{end}}<br><span class="govuk-hint govuk-!-font-size-16">{{.DecidedBy}}, {{time .DecidedAt}}</span></td>
+  </tr>{{end}}</tbody>
+</table></div>{{end}}
+{{end}}

@@ -1,6 +1,7 @@
 {{define "content"}}
 <h1 class="govuk-heading-l">Filter</h1>
 {{with .Data.Dropped}}<div class="govuk-warning-text"><span class="govuk-warning-text__icon" aria-hidden="true">!</span><strong class="govuk-warning-text__text"><span class="govuk-visually-hidden">Warning</span>Browsing history is incomplete: {{.}} entries were lost in the last 7 days, usually because the database was unavailable.</strong></div>{{end}}
+{{with .Data.Waiting}}<div class="govuk-inset-text"><a class="govuk-link" href="/filter/unblock">{{.}} unblock request{{if ne . 1}}s{{end}} waiting for an answer</a></div>{{end}}
 <ul class="canopy-cards">
   <li class="canopy-card"><p class="canopy-figure">{{.Data.Visits}}</p><p class="govuk-body">pages visited today</p></li>
   <li class="canopy-card"><p class="canopy-figure">{{.Data.Blocks}}</p><p class="govuk-body">requests blocked today</p></li>

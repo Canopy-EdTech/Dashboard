@@ -1,0 +1,31 @@
+{{define "row"}}<div class="govuk-summary-list__row"><dt class="govuk-summary-list__key">{{.Key}}</dt><dd class="govuk-summary-list__value canopy-url">{{.Value}}</dd></div>{{end}}
+{{define "content"}}
+{{$b := .Data.Block}}
+<a href="/filter/unblock" class="govuk-back-link">Back to unblock requests</a>
+<h1 class="govuk-heading-l canopy-url">{{$b.Host}}</h1>
+{{if eq $b.Status "approved"}}<div class="govuk-inset-text">Approved by {{$b.DecidedBy}} on {{time $b.DecidedAt}}.</div>
+{{else if eq $b.Status "refused"}}<div class="govuk-inset-text">Refused by {{$b.DecidedBy}} on {{time $b.DecidedAt}}. You can still approve it.</div>
+{{else if not $b.Status}}<div class="govuk-inset-text">Nobody has asked to unblock this page. You found it by its request ID, and that is recorded in the audit log.</div>{{end}}
+<dl class="govuk-summary-list">
+  {{template "row" dict "Key" "Who" "Value" (or $b.Person "Not signed in")}}
+  {{template "row" dict "Key" "Device" "Value" $b.IP}}
+  {{template "row" dict "Key" "Group" "Value" $b.Group}}
+  {{with $b.URL}}{{template "row" dict "Key" "Page" "Value" .}}{{end}}
+  {{template "row" dict "Key" "Why it was blocked" "Value" $b.Reason}}
+  {{template "row" dict "Key" "Blocked" "Value" (time $b.BlockedAt)}}
+  {{if $b.Status}}{{template "row" dict "Key" "Asked" "Value" (time $b.RequestedAt)}}{{end}}
+  {{template "row" dict "Key" "Request ID" "Value" $b.ID}}
+  {{with .Data.Now}}<div class="govuk-summary-list__row"><dt class="govuk-summary-list__key">For this group now</dt><dd class="govuk-summary-list__value">{{if eq .Outcome "block"}}Blocked by the rule for <a class="govuk-link canopy-url" href="/filter/rules/{{.Rule.ID}}">{{.Rule.Pattern}}</a>{{else if eq .Outcome "inspect"}}Not blocked as a website, but its pages are inspected for blocked words{{else}}Allowed{{end}}</dd></div>{{end}}
+</dl>
+{{if ne $b.Status "approved"}}
+<h2 class="govuk-heading-m">Unblock it</h2>
+{{if $b.ByWord}}<div class="govuk-warning-text"><span class="govuk-warning-text__icon" aria-hidden="true">!</span><strong class="govuk-warning-text__text"><span class="govuk-visually-hidden">Warning</span>This page was blocked for a word on it. Approving accepts the whole website, so none of its pages are inspected any more. SafeSearch and YouTube Restricted Mode stop working there too.</strong></div>
+{{else}}<p class="govuk-body">This takes the group out of any rule that blocks exactly this website. If a wider rule still blocks it, an accept rule is added, and the website is no longer inspected.</p>{{end}}
+<form method="post" action="/filter/unblock/{{$b.ID}}/approve" novalidate>
+  {{template "input" class (field . "text" "site" "Website" "Includes all its subdomains") "govuk-input--width-20"}}
+  {{template "select" options (field . "" "group" "Unblock for" "Everyone in this group") .Data.Groups}}
+  <button type="submit" class="govuk-button" data-module="govuk-button">Approve</button>
+</form>
+{{end}}
+{{if eq $b.Status "pending"}}<form method="post" action="/filter/unblock/{{$b.ID}}/refuse"><button type="submit" class="govuk-button govuk-button--warning" data-module="govuk-button">Refuse</button></form>{{end}}
+{{end}}

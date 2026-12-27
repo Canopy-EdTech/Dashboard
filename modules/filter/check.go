@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/Canopy-EdTech/Dashboard/internal/dash"
-	"github.com/lib/pq"
 )
 
 // This file works out what the filter would do. It follows the rules in
@@ -194,9 +193,7 @@ FROM filter.groups g WHERE g.id = $1`, result.GroupID).Scan(&result.Group, &resu
 		return nil
 	}
 
-	domains, err := m.queryRules(ctx, `
-WHERE r.type = 'domain' AND EXISTS (SELECT 1 FROM filter.rule_groups rg WHERE rg.rule_id = r.id AND rg.group_id = $1)
-  AND btrim(regexp_replace(lower(btrim(r.pattern)), '^\*\.', ''), '.') = ANY($2) ORDER BY r.id`, result.GroupID, pq.Array(domainsCovering(result.Host)))
+	domains, err := rulesCovering(ctx, m.db, result.Host, result.GroupID)
 	if err != nil {
 		return err
 	}
@@ -219,8 +216,17 @@ WHERE r.type = 'keyword' AND r.action = 'block' AND EXISTS (SELECT 1 FROM filter
 	return nil
 }
 
+// querier is a database or a transaction.
+type querier interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}
+
 func (m *Module) queryRules(ctx context.Context, where string, args ...any) ([]ruleRow, error) {
-	rows, err := m.db.QueryContext(ctx, ruleColumns+where, args...)
+	return queryRules(ctx, m.db, where, args...)
+}
+
+func queryRules(ctx context.Context, db querier, where string, args ...any) ([]ruleRow, error) {
+	rows, err := db.QueryContext(ctx, ruleColumns+where, args...)
 	if err != nil {
 		return nil, err
 	}
