@@ -64,24 +64,24 @@ func (m *Module) Templates() fs.FS {
 	return sub
 }
 
-// Check looks for the newest tables this module needs.
+// schemaVersion is the oldest version of the filter's tables these pages work
+// with: the number of its newest migration they rely on.
+const schemaVersion = 1
+
 func (m *Module) Check(ctx context.Context) error {
-	for _, table := range []string{"rules", "group_networks", "access_log", "log_settings", "users", "sign_in_settings"} {
-		var exists bool
-		if err := m.db.QueryRowContext(ctx, `SELECT to_regclass($1) IS NOT NULL`, table).Scan(&exists); err != nil {
-			return err
-		}
-		if !exists {
-			return fmt.Errorf("table %s is missing; set up Canopy Filter's database first (db/schema.sql and db/migrations in the Filter repository)", table)
-		}
-	}
-	var upToDate bool
-	if err := m.db.QueryRowContext(ctx, `
-SELECT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = to_regclass('groups') AND attname = 'youtube_mode' AND NOT attisdropped)`).Scan(&upToDate); err != nil {
+	var exists bool
+	if err := m.db.QueryRowContext(ctx, `SELECT to_regclass('filter.schema_migrations') IS NOT NULL`).Scan(&exists); err != nil {
 		return err
 	}
-	if !upToDate {
-		return errors.New("Canopy Filter's database is outdated; apply db/migrations/004_safe_search.sql from the Filter repository")
+	if !exists {
+		return errors.New("Canopy Filter has not set up its tables in this database; start the filter once first")
+	}
+	var version int
+	if err := m.db.QueryRowContext(ctx, `SELECT COALESCE(max(version), 0) FROM filter.schema_migrations`).Scan(&version); err != nil {
+		return err
+	}
+	if version < schemaVersion {
+		return fmt.Errorf("Canopy Filter's tables are at version %d, but version %d is needed; upgrade and start the filter first", version, schemaVersion)
 	}
 	return nil
 }
@@ -129,13 +129,13 @@ func (m *Module) overview(c *dash.Ctx) error {
 	}
 	if err := m.db.QueryRowContext(c.Context(), `
 SELECT count(*) FILTER (WHERE kind = 'visit'), count(*) FILTER (WHERE kind = 'block'),
-       (SELECT count(DISTINCT username) FROM client_sessions WHERE expires_at > now()),
-       (SELECT COALESCE(sum(dropped), 0) FROM access_log_gaps WHERE recorded_at > now() - interval '7 days')
-FROM access_log WHERE logged_at >= $1`, midnight).Scan(&data.Visits, &data.Blocks, &data.SignedIn, &data.Dropped); err != nil {
+       (SELECT count(DISTINCT username) FROM filter.client_sessions WHERE expires_at > now()),
+       (SELECT COALESCE(sum(dropped), 0) FROM filter.access_log_gaps WHERE recorded_at > now() - interval '7 days')
+FROM filter.access_log WHERE logged_at >= $1`, midnight).Scan(&data.Visits, &data.Blocks, &data.SignedIn, &data.Dropped); err != nil {
 		return err
 	}
 	rows, err := m.db.QueryContext(c.Context(), `
-SELECT host, count(*) FROM access_log WHERE logged_at >= $1 AND kind = 'block' GROUP BY host ORDER BY count(*) DESC, host LIMIT 10`, midnight)
+SELECT host, count(*) FROM filter.access_log WHERE logged_at >= $1 AND kind = 'block' GROUP BY host ORDER BY count(*) DESC, host LIMIT 10`, midnight)
 	if err != nil {
 		return err
 	}
@@ -189,7 +189,7 @@ const (
 
 // groupOptions lists groups for a form.
 func (m *Module) groupOptions(ctx context.Context) ([]dash.Option, error) {
-	rows, err := m.db.QueryContext(ctx, `SELECT id, name FROM groups ORDER BY id`)
+	rows, err := m.db.QueryContext(ctx, `SELECT id, name FROM filter.groups ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}

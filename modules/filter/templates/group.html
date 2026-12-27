@@ -3,7 +3,7 @@
 <a href="/filter/groups" class="govuk-back-link">Back to groups</a>
 <h1 class="govuk-heading-l">{{$g.Name}}</h1>
 {{if $g.Default}}<div class="govuk-inset-text">This group applies to everyone who is not in another group, so give it your strictest rules.</div>{{end}}
-{{if and $g.RequireSignIn $g.NoLoginPage}}<div class="govuk-warning-text"><span class="govuk-warning-text__icon" aria-hidden="true">!</span><strong class="govuk-warning-text__text"><span class="govuk-visually-hidden">Warning</span>Sign-in is required, but no sign-in page is set up. Only people recognised through RADIUS can browse.</strong></div>{{end}}
+{{if and $g.RequireSignIn $g.NoLoginPage}}<div class="govuk-warning-text"><span class="govuk-warning-text__icon" aria-hidden="true">!</span><strong class="govuk-warning-text__text"><span class="govuk-visually-hidden">Warning</span>Sign-in is required, but people can't do that in their browser: either it is switched off in Settings or canopy-signin has not been started. Only people recognised through RADIUS can browse.</strong></div>{{end}}
 <form method="post" action="/filter/groups/{{$g.ID}}" novalidate>
   {{template "input" class (field . "text" "name" "Name" "") "govuk-input--width-20"}}
   <div class="govuk-form-group"><div class="govuk-checkboxes" data-module="govuk-checkboxes"><div class="govuk-checkboxes__item">

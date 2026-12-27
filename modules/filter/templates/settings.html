@@ -12,7 +12,11 @@
 </form>
 <h2 class="govuk-heading-m">Signing in</h2>
 <form method="post" action="/filter/settings/sign-in" novalidate>
-  {{template "input" field . "url" "login_url" "Sign-in page" "The address of canopy-signin, ending in /login. Leave empty if you only use RADIUS."}}
+  <div class="govuk-form-group"><div class="govuk-checkboxes" data-module="govuk-checkboxes"><div class="govuk-checkboxes__item">
+    <input class="govuk-checkboxes__input" id="browser_sign_in" name="browser_sign_in" type="checkbox" value="yes"{{if .Form.Has "browser_sign_in" "yes"}} checked{{end}} aria-describedby="browser-hint">
+    <label class="govuk-label govuk-checkboxes__label" for="browser_sign_in">Let people sign in with their browser</label>
+    <div class="govuk-hint govuk-checkboxes__hint" id="browser-hint">Untick this if you only use RADIUS. {{with .Data.LoginURL}}People are sent to {{.}}{{else}}The login service, canopy-signin, has not been started yet.{{end}}</div>
+  </div></div></div>
   {{template "input" class (field . "number" "idle_minutes" "Minutes without activity before signing out" "Shorter is safer where devices are shared.") "govuk-input--width-4"}}
   {{template "input" class (field . "number" "max_hours" "Hours before signing out regardless" "") "govuk-input--width-4"}}
   <button type="submit" class="govuk-button" data-module="govuk-button">Save</button>

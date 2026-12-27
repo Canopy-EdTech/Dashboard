@@ -94,7 +94,7 @@ func (m *Module) logs(c *dash.Ctx) error {
 	rows, err := m.db.QueryContext(c.Context(), `
 SELECT l.id, l.logged_at, l.kind, COALESCE(l.user_name, ''), COALESCE(host(l.client_ip), ''), COALESCE(g.name, 'Deleted group'),
        l.host, COALESCE(l.url, ''), COALESCE(l.reason, '')
-FROM access_log l LEFT JOIN groups g ON g.id = l.group_id
+FROM filter.access_log l LEFT JOIN filter.groups g ON g.id = l.group_id
 WHERE l.logged_at >= $1 AND l.logged_at < $2`+where.String()+`
 ORDER BY l.logged_at DESC, l.id DESC LIMIT `+strconv.Itoa(logPageSize+1), args...)
 	if err != nil {

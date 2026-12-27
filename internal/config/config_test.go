@@ -7,8 +7,7 @@ import (
 	"testing"
 )
 
-const valid = `{"public_url":"https://canopy.school.example/","database_url":"postgres://x","owners":[" Head@School.example"],
-"oidc":{"issuer":"https://id.school.example","client_id":"c","client_secret":"s"}}`
+const valid = `{"public_url":"https://canopy.school.example/","database_url":"postgres://x","owners":[" Head@School.example"]}`
 
 func load(t *testing.T, text string) (Config, error) {
 	path := filepath.Join(t.TempDir(), "config.json")
@@ -28,7 +27,7 @@ func TestLoad(t *testing.T) {
 	}
 	for old, new := range map[string]string{
 		"https://canopy": "http://canopy", ".example/": ".example/path", `" Head@School.example"`: "", `"owners"`: `"ownres"`,
-		`"client_secret":"s"`: `"client_secret":"CHANGE_ME"`, "https://id": "http://id",
+		"postgres://x": "postgres://x:CHANGE_ME@y",
 	} {
 		if _, err := load(t, strings.Replace(valid, old, new, 1)); err == nil {
 			t.Errorf("accepted %q in place of %q", new, old)

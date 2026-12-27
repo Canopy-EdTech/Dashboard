@@ -11,7 +11,7 @@ import (
 
 func TestMigrate(t *testing.T) {
 	db := pgtest.NewDB(t) // has migrated once already
-	if _, err := db.Exec(`DROP SCHEMA dashboard CASCADE`); err != nil {
+	if _, err := db.Exec(`DROP SCHEMA dashboard, signin CASCADE`); err != nil {
 		t.Fatal(err)
 	}
 	var wg sync.WaitGroup

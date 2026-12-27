@@ -14,10 +14,15 @@ import (
 	"github.com/Canopy-EdTech/Dashboard/internal/pgtest"
 )
 
-// schema is a copy of db/schema.sql in the Filter repository.
+// baseline is a copy of db/migrations/001_baseline.sql in the Filter
+// repository.
 //
-//go:embed testdata/schema.sql
-var schema string
+//go:embed testdata/filter.sql
+var baseline string
+
+// schema sets up the filter's tables as the filter does.
+var schema = `BEGIN; CREATE SCHEMA filter; SET LOCAL search_path TO filter;
+CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY); INSERT INTO schema_migrations VALUES (1);` + baseline + `COMMIT;`
 
 var form = dashtest.Form
 
@@ -40,14 +45,14 @@ func one(t *testing.T, db *sql.DB, query string) string {
 }
 
 func TestCheckWithoutFilter(t *testing.T) {
-	if err := New(pgtest.NewDB(t)).Check(context.Background()); err == nil || !strings.Contains(err.Error(), "missing") {
+	if err := New(pgtest.NewDB(t)).Check(context.Background()); err == nil || !strings.Contains(err.Error(), "start the filter once") {
 		t.Errorf("err = %v", err)
 	}
 }
 
 func TestCheckOutdatedFilter(t *testing.T) {
-	db := pgtest.NewDB(t, schema, `ALTER TABLE groups DROP COLUMN youtube_mode`)
-	if err := New(db).Check(context.Background()); err == nil || !strings.Contains(err.Error(), "004_safe_search") {
+	db := pgtest.NewDB(t, schema, `DELETE FROM filter.schema_migrations`)
+	if err := New(db).Check(context.Background()); err == nil || !strings.Contains(err.Error(), "upgrade") {
 		t.Errorf("err = %v", err)
 	}
 }
@@ -76,7 +81,7 @@ func TestRules(t *testing.T) {
 	s.Want(t, "/filter/rules/new", form("type", "keyword", "pattern", "some words", "action", "accept", "groups", "1", "when", "always"), 422, "can only be blocked")
 	s.Want(t, "/filter/rules/new", form("type", "domain", "pattern", "a.example", "action", "block", "groups", "1", "when", "times", "start", "9"), 422, "at least one day", "start time", "end time")
 	s.Want(t, "/filter/rules/new", form("type", "domain", "pattern", "https://Games.Example/play?x=1", "action", "block", "groups", "1", "groups", "2", "groups", "99", "when", "always"), 303)
-	if got := one(t, db, `SELECT r.type||' '||pattern||' '||action||' '||start_time||' '||end_time||' '||days_mask FROM rules r JOIN rule_schedules ON rule_id = r.id`); got != "domain games.example block 00:00:00 23:59:59.999999 127" {
+	if got := one(t, db, `SELECT r.type||' '||pattern||' '||action||' '||start_time||' '||end_time||' '||days_mask FROM filter.rules r JOIN filter.rule_schedules ON rule_id = r.id`); got != "domain games.example block 00:00:00 23:59:59.999999 127" {
 		t.Errorf("rule = %q", got)
 	}
 	s.Want(t, "/filter/rules", nil, 200, "games.example", "Default, Staff", "All the time")
@@ -92,7 +97,7 @@ func TestRules(t *testing.T) {
 	s.Want(t, "/filter/rules", nil, 200, "Monday to Wednesday, 21:00 to 07:00 the next day")
 
 	s.Want(t, "/filter/rules/1", form("type", "domain", "pattern", "other.example", "action", "accept", "groups", "2"), 303)
-	if got := one(t, db, `SELECT pattern||' '||action||' '||(SELECT string_agg(group_id::text, ',') FROM rule_groups)||' '||(SELECT count(*) FROM rule_schedules) FROM rules`); got != "other.example accept 2 1" {
+	if got := one(t, db, `SELECT pattern||' '||action||' '||(SELECT string_agg(group_id::text, ',') FROM filter.rule_groups)||' '||(SELECT count(*) FROM filter.rule_schedules) FROM filter.rules`); got != "other.example accept 2 1" {
 		t.Errorf("after saving: %q", got)
 	}
 	s.Want(t, "/filter/rules/1/delete", nil, 200, "other.example", "Staff")
@@ -109,7 +114,7 @@ func TestGroupsAndPeople(t *testing.T) {
 	s.Want(t, "/filter/groups", form("name", " "), 422, "Enter a name")
 	s.Want(t, "/filter/groups", form("name", "Default"), 422, "already a group")
 	s.Want(t, "/filter/groups", form("name", "Staff"), 303)
-	id := one(t, db, `SELECT id FROM groups WHERE name = 'Staff'`)
+	id := one(t, db, `SELECT id FROM filter.groups WHERE name = 'Staff'`)
 	staff := "/filter/groups/" + id
 
 	s.Want(t, staff+"/networks", form("network", "10.20"), 422, "Enter a network", `value="Staff"`)
@@ -118,11 +123,17 @@ func TestGroupsAndPeople(t *testing.T) {
 	s.Want(t, "/filter/groups/1/networks", form("network", "10.20.0.0/16"), 422, "already belongs to Staff")
 	s.Want(t, staff, form("name", "All staff", "require_sign_in", "yes", "youtube_mode", "other"), 422, "Choose how YouTube")
 	s.Want(t, staff, form("name", "All staff", "require_sign_in", "yes", "safe_search", "yes", "youtube_mode", "strict"), 303)
-	if got := one(t, db, `SELECT safe_search||' '||youtube_mode FROM groups WHERE id = `+id); got != "true strict" {
+	if got := one(t, db, `SELECT safe_search||' '||youtube_mode FROM filter.groups WHERE id = `+id); got != "true strict" {
 		t.Errorf("safety settings = %q", got)
 	}
 	s.Want(t, "/filter/groups", nil, 200, "Strict", "Unrestricted")
-	s.Want(t, staff, nil, 200, "10.20.0.0/16", "All staff", "no sign-in page is set up")
+	s.Want(t, staff, nil, 200, "10.20.0.0/16", "All staff", "canopy-signin has not been started")
+	if _, err := db.Exec(`INSERT INTO signin.settings (login_url) VALUES ('https://signin.example/login')`); err != nil {
+		t.Fatal(err)
+	}
+	if page := s.Want(t, staff, nil, 200); strings.Contains(page, "canopy-signin has not been started") {
+		t.Error("still warns about sign-in")
+	}
 
 	s.Want(t, "/filter/people", form("username", "Ann@School.example", "group", id), 303)
 	s.Want(t, "/filter/people", form("username", "", "group", "77"), 422, "Enter a username", "Choose a group")
@@ -146,20 +157,19 @@ func TestSettings(t *testing.T) {
 	}
 	// Agreeing to one number is not agreeing to another.
 	s.Want(t, "/filter/settings/history", form("retention_days", "7", "confirm", "30"), 422)
-	if got := one(t, db, `SELECT retention_days FROM log_settings`); got != "365" {
+	if got := one(t, db, `SELECT retention_days FROM filter.log_settings`); got != "365" {
 		t.Fatalf("history shortened to %s without confirmation", got)
 	}
 	s.Want(t, "/filter/settings/history", form("retention_days", "30", "confirm", "30"), 303)
 	s.Want(t, "/filter/settings/history", form("retention_days", "400"), 303)
 
-	s.Want(t, "/filter/settings/sign-in", form("login_url", "javascript:alert(1)", "idle_minutes", "1", "max_hours", "0"), 422, "full address", "from 2 to 1440", "from 1 to 720")
-	s.Want(t, "/filter/settings/sign-in", form("login_url", "https://signin.school.example/login", "idle_minutes", "15", "max_hours", "8"), 303)
-	if got := one(t, db, `SELECT login_url||' '||idle_minutes||' '||max_hours FROM sign_in_settings`); got != "https://signin.school.example/login 15 8" {
-		t.Errorf("settings = %q", got)
+	s.Want(t, "/filter/settings", nil, 200, "has not been started yet", `value="yes" checked`)
+	if page := s.Want(t, "/filter/settings/sign-in", form("idle_minutes", "1", "max_hours", "0"), 422, "from 2 to 1440", "from 1 to 720"); strings.Contains(page, `value="yes" checked`) {
+		t.Error("the unticked box was ticked again")
 	}
-	s.Want(t, "/filter/settings/sign-in", form("login_url", "", "idle_minutes", "15", "max_hours", "8"), 303)
-	if got := one(t, db, `SELECT login_url IS NULL FROM sign_in_settings`); got != "true" {
-		t.Error("the sign-in page was not cleared")
+	s.Want(t, "/filter/settings/sign-in", form("idle_minutes", "15", "max_hours", "8"), 303)
+	if got := one(t, db, `SELECT browser_sign_in||' '||idle_minutes||' '||max_hours FROM filter.sign_in_settings`); got != "false 15 8" {
+		t.Errorf("settings = %q", got)
 	}
 }
 
@@ -167,9 +177,9 @@ func TestLogs(t *testing.T) {
 	s, db := newSite(t)
 	today := time.Now().UTC().Format(time.DateOnly)
 	if _, err := db.Exec(fmt.Sprintf(`
-DO $$ BEGIN IF to_regclass('access_log_dash') IS NULL THEN
-  CREATE TABLE access_log_dash PARTITION OF access_log DEFAULT; END IF; END $$;
-INSERT INTO access_log (logged_at, client_ip, user_name, group_id, kind, method, host, url, reason) VALUES
+DO $$ BEGIN IF to_regclass('filter.access_log_dash') IS NULL THEN
+  CREATE TABLE filter.access_log_dash PARTITION OF filter.access_log DEFAULT; END IF; END $$;
+INSERT INTO filter.access_log (logged_at, client_ip, user_name, group_id, kind, method, host, url, reason) VALUES
  ('%[1]s 00:00:01Z', '10.0.0.1', 'ann@school.example', 1, 'visit', 'GET', 'www.video.example', 'https://www.video.example/<script>', NULL),
  ('%[1]s 00:00:02Z', '10.0.0.2', NULL, 9, 'block', 'GET', 'notvideo.example', NULL, 'domain rule matched'),
  ('%[1]s 00:00:03Z', '10.0.0.3', 'a_b', 1, 'tunnel', 'CONNECT', 'bank.example', NULL, NULL),
@@ -224,8 +234,8 @@ INSERT INTO access_log (logged_at, client_ip, user_name, group_id, kind, method,
 
 func TestLogPages(t *testing.T) {
 	s, db := newSite(t)
-	if _, err := db.Exec(`CREATE TABLE access_log_dash PARTITION OF access_log DEFAULT;
-INSERT INTO access_log (logged_at, client_ip, group_id, kind, method, host) SELECT '2024-05-01 12:00Z', '10.0.0.1', 1, 'visit', 'GET', 'h' || n || '.example' FROM generate_series(1, 120) n`); err != nil {
+	if _, err := db.Exec(`CREATE TABLE filter.access_log_dash PARTITION OF filter.access_log DEFAULT;
+INSERT INTO filter.access_log (logged_at, client_ip, group_id, kind, method, host) SELECT '2024-05-01 12:00Z', '10.0.0.1', 1, 'visit', 'GET', 'h' || n || '.example' FROM generate_series(1, 120) n`); err != nil {
 		t.Fatal(err)
 	}
 	seen := make(map[string]bool)

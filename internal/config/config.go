@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/url"
 	"os"
@@ -29,32 +30,40 @@ type Config struct {
 	Owners []string `json:"owners"`
 	// Modules lists the Canopy products to manage.
 	Modules []string `json:"modules"`
-	OIDC    OIDC     `json:"oidc"`
 
 	Location *time.Location `json:"-"`
 }
 
-// OIDC describes the OpenID Connect provider administrators sign in with.
-type OIDC struct {
-	Issuer       string `json:"issuer"`
-	ClientID     string `json:"client_id"`
-	ClientSecret string `json:"client_secret"`
-	// UsernameClaim is the claim holding the person's email address.
-	UsernameClaim string `json:"username_claim"`
-}
-
-// Load reads and validates the file at path.
-func Load(path string) (Config, error) {
-	cfg := Config{ListenAddr: "127.0.0.1:8090", LogLevel: "info", Timezone: "Local", Modules: []string{"filter"}, OIDC: OIDC{UsernameClaim: "email"}}
+// Decode reads the JSON file at path into v. Fields the file omits keep the
+// values already in v; unknown fields are rejected so typos are noticed.
+func Decode(path string, v any) error {
 	f, err := os.Open(path)
 	if err != nil {
-		return cfg, fmt.Errorf("open config: %w", err)
+		return fmt.Errorf("open config: %w", err)
 	}
 	defer f.Close()
 	dec := json.NewDecoder(f)
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(&cfg); err != nil {
-		return cfg, fmt.Errorf("parse config %s: %w", path, err)
+	if err := dec.Decode(v); err != nil {
+		return fmt.Errorf("parse config %s: %w", path, err)
+	}
+	return nil
+}
+
+// NewLogger returns a JSON logger on standard output.
+func NewLogger(level string) (*slog.Logger, error) {
+	var l slog.Level
+	if err := l.UnmarshalText([]byte(level)); err != nil {
+		return nil, fmt.Errorf("log_level: %w", err)
+	}
+	return slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: l})), nil
+}
+
+// Load reads and validates the file at path.
+func Load(path string) (Config, error) {
+	cfg := Config{ListenAddr: "127.0.0.1:8090", LogLevel: "info", Timezone: "Local", Modules: []string{"filter"}}
+	if err := Decode(path, &cfg); err != nil {
+		return cfg, err
 	}
 	if err := cfg.validate(); err != nil {
 		return cfg, fmt.Errorf("invalid config %s: %w", path, err)
@@ -63,23 +72,14 @@ func Load(path string) (Config, error) {
 }
 
 func (c *Config) validate() error {
-	for _, field := range []struct{ name, value string }{
-		{"listen_addr", c.ListenAddr}, {"database_url", c.DatabaseURL}, {"oidc.client_id", c.OIDC.ClientID},
-		{"oidc.client_secret", c.OIDC.ClientSecret}, {"oidc.username_claim", c.OIDC.UsernameClaim},
-	} {
-		if field.value == "" || field.value == Placeholder {
-			return fmt.Errorf("%s must be set", field.name)
-		}
+	if c.ListenAddr == "" {
+		return errors.New("listen_addr must be set")
 	}
-	public, err := secureURL("public_url", c.PublicURL)
-	if err != nil {
-		return err
+	if c.DatabaseURL == "" || strings.Contains(c.DatabaseURL, Placeholder) {
+		return errors.New("database_url must be set")
 	}
-	if strings.Trim(public.Path, "/") != "" || public.RawQuery != "" {
-		return errors.New("public_url must not have a path")
-	}
-	c.PublicURL = public.Scheme + "://" + public.Host
-	if _, err := secureURL("oidc.issuer", c.OIDC.Issuer); err != nil {
+	var err error
+	if c.PublicURL, err = Origin("public_url", c.PublicURL); err != nil {
 		return err
 	}
 	if (c.TLSCertPath == "") != (c.TLSKeyPath == "") {
@@ -101,8 +101,20 @@ func (c *Config) validate() error {
 	return nil
 }
 
-// secureURL requires HTTPS, except on this machine for development.
-func secureURL(name, raw string) (*url.URL, error) {
+// Origin checks a public_url setting and returns it without a trailing slash.
+func Origin(name, raw string) (string, error) {
+	u, err := SecureURL(name, raw)
+	if err != nil {
+		return "", err
+	}
+	if strings.Trim(u.Path, "/") != "" || u.RawQuery != "" {
+		return "", fmt.Errorf("%s must not have a path", name)
+	}
+	return u.Scheme + "://" + u.Host, nil
+}
+
+// SecureURL requires HTTPS, except on this machine for development.
+func SecureURL(name, raw string) (*url.URL, error) {
 	u, err := url.Parse(raw)
 	if err != nil || u.Hostname() == "" {
 		return nil, fmt.Errorf("%s must be a full URL", name)

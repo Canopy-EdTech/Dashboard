@@ -101,11 +101,11 @@ type ruleRow struct {
 
 const ruleColumns = `
 SELECT r.id, r.type, r.pattern, r.action,
-       ARRAY(SELECT g.name FROM rule_groups rg JOIN groups g ON g.id = rg.group_id WHERE rg.rule_id = r.id ORDER BY g.id),
-       ARRAY(SELECT rg.group_id::text FROM rule_groups rg WHERE rg.rule_id = r.id ORDER BY rg.group_id),
+       ARRAY(SELECT g.name FROM filter.rule_groups rg JOIN filter.groups g ON g.id = rg.group_id WHERE rg.rule_id = r.id ORDER BY g.id),
+       ARRAY(SELECT rg.group_id::text FROM filter.rule_groups rg WHERE rg.rule_id = r.id ORDER BY rg.group_id),
        COALESCE((SELECT json_agg(json_build_object('Start', s.start_time::text, 'End', s.end_time::text, 'Days', s.days_mask) ORDER BY s.days_mask, s.start_time)
-                 FROM rule_schedules s WHERE s.rule_id = r.id), '[]')
-FROM rules r`
+                 FROM filter.rule_schedules s WHERE s.rule_id = r.id), '[]')
+FROM filter.rules r`
 
 func scanRule(scan func(...any) error) (ruleRow, error) {
 	var (
@@ -135,7 +135,7 @@ func (m *Module) rules(c *dash.Ctx) error {
 		group = ""
 	}
 	rows, err := m.db.QueryContext(c.Context(), ruleColumns+`
-WHERE r.pattern ILIKE $1 AND ($2 = '' OR EXISTS (SELECT 1 FROM rule_groups rg WHERE rg.rule_id = r.id AND rg.group_id::text = $2))
+WHERE r.pattern ILIKE $1 AND ($2 = '' OR EXISTS (SELECT 1 FROM filter.rule_groups rg WHERE rg.rule_id = r.id AND rg.group_id::text = $2))
 ORDER BY lower(r.pattern), r.id LIMIT $3 OFFSET $4`,
 		"%"+escapeLike(form.Get("search"))+"%", group, rulePageSize+1, (page-1)*rulePageSize)
 	if err != nil {
@@ -292,15 +292,15 @@ func readPeriod(form *dash.Form) period {
 }
 
 func insertPeriod(ctx context.Context, tx *sql.Tx, rule int, p period) error {
-	_, err := tx.ExecContext(ctx, `INSERT INTO rule_schedules (rule_id, start_time, end_time, days_mask) VALUES ($1, $2, $3, $4)`, rule, p.Start, p.End, p.Days)
+	_, err := tx.ExecContext(ctx, `INSERT INTO filter.rule_schedules (rule_id, start_time, end_time, days_mask) VALUES ($1, $2, $3, $4)`, rule, p.Start, p.End, p.Days)
 	return err
 }
 
 func setGroups(ctx context.Context, tx *sql.Tx, rule int, groups []string) error {
-	if _, err := tx.ExecContext(ctx, `DELETE FROM rule_groups WHERE rule_id = $1`, rule); err != nil {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM filter.rule_groups WHERE rule_id = $1`, rule); err != nil {
 		return err
 	}
-	_, err := tx.ExecContext(ctx, `INSERT INTO rule_groups (rule_id, group_id) SELECT $1, unnest($2::int[])`, rule, pq.Array(groups))
+	_, err := tx.ExecContext(ctx, `INSERT INTO filter.rule_groups (rule_id, group_id) SELECT $1, unnest($2::int[])`, rule, pq.Array(groups))
 	return err
 }
 
@@ -327,7 +327,7 @@ func (m *Module) createRule(c *dash.Ctx) error {
 	details := map[string]any{"type": kind, "action": action, "groups": groups, "when": when.String()}
 	err = c.Change("added rule", pattern, details, func(tx *sql.Tx) error {
 		var id int
-		if err := tx.QueryRowContext(c.Context(), `INSERT INTO rules (type, pattern, action) VALUES ($1, $2, $3) RETURNING id`, kind, pattern, action).Scan(&id); err != nil {
+		if err := tx.QueryRowContext(c.Context(), `INSERT INTO filter.rules (type, pattern, action) VALUES ($1, $2, $3) RETURNING id`, kind, pattern, action).Scan(&id); err != nil {
 			return err
 		}
 		if err := setGroups(c.Context(), tx, id, groups); err != nil {
@@ -370,7 +370,7 @@ func (m *Module) saveRule(c *dash.Ctx) error {
 		"after":  map[string]any{"type": kind, "pattern": pattern, "action": action, "groups": groups},
 	}
 	err = c.Change("changed rule", pattern, details, func(tx *sql.Tx) error {
-		if err := affected(tx.ExecContext(c.Context(), `UPDATE rules SET type = $2, pattern = $3, action = $4 WHERE id = $1`, rule.ID, kind, pattern, action)); err != nil {
+		if err := affected(tx.ExecContext(c.Context(), `UPDATE filter.rules SET type = $2, pattern = $3, action = $4 WHERE id = $1`, rule.ID, kind, pattern, action)); err != nil {
 			return err
 		}
 		return setGroups(c.Context(), tx, rule.ID, groups)
@@ -396,7 +396,7 @@ func (m *Module) deleteRule(c *dash.Ctx) error {
 	}
 	details := map[string]any{"type": rule.Type, "action": rule.Action, "groups": rule.Groups}
 	err = c.Change("deleted rule", rule.Pattern, details, func(tx *sql.Tx) error {
-		return affected(tx.ExecContext(c.Context(), `DELETE FROM rules WHERE id = $1`, rule.ID))
+		return affected(tx.ExecContext(c.Context(), `DELETE FROM filter.rules WHERE id = $1`, rule.ID))
 	})
 	if err != nil {
 		return err
@@ -445,7 +445,7 @@ func (m *Module) deleteTime(c *dash.Ctx) error {
 			continue
 		}
 		err := c.Change("removed time from rule", rule.Pattern, map[string]any{"when": p.String()}, func(tx *sql.Tx) error {
-			return affected(tx.ExecContext(c.Context(), `DELETE FROM rule_schedules WHERE rule_id = $1 AND start_time = $2 AND end_time = $3 AND days_mask = $4`, rule.ID, p.Start, p.End, p.Days))
+			return affected(tx.ExecContext(c.Context(), `DELETE FROM filter.rule_schedules WHERE rule_id = $1 AND start_time = $2 AND end_time = $3 AND days_mask = $4`, rule.ID, p.Start, p.End, p.Days))
 		})
 		if err != nil {
 			return err

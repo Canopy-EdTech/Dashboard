@@ -7,11 +7,5 @@
   "log_level": "info",
   "timezone": "Europe/London",
   "owners": ["you@school.example"],
-  "modules": ["filter"],
-  "oidc": {
-    "issuer": "https://id.school.example",
-    "client_id": "canopy-dashboard",
-    "client_secret": "CHANGE_ME",
-    "username_claim": "email"
-  }
+  "modules": ["filter"]
 }

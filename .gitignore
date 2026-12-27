@@ -33,9 +33,12 @@ go.work.sum
 # .idea/
 # .vscode/
 
-# Holds passwords
+# Hold passwords and keys
 /config.json
+/signin.json
+/certs/
 
 # Build output
 /Dashboard
 /dashboard
+/canopy-signin

@@ -1,4 +1,4 @@
-// Package auth signs administrators in with OpenID Connect and keeps their
+// Package auth signs administrators in through canopy-signin and keeps their
 // sessions in the database, so that access can be withdrawn at once.
 package auth
 
@@ -13,24 +13,22 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/Canopy-EdTech/Dashboard/internal/config"
-	"github.com/coreos/go-oidc/v3/oidc"
+	"github.com/Canopy-EdTech/Dashboard/internal/signin"
 	"github.com/lib/pq"
-	"golang.org/x/oauth2"
 )
 
 const (
 	sessionIdle     = time.Hour
 	sessionMax      = 10 * time.Hour
 	attemptLifetime = 10 * time.Minute
-	requestTimeout  = 15 * time.Second
 	attemptPrefix   = "canopy_login_"
-	googleIssuer    = "https://accounts.google.com"
+	serviceID       = "dashboard" // at canopy-signin
 )
 
 // ErrNoAccess means someone proved who they are but is not an administrator.
@@ -77,55 +75,40 @@ type Service struct {
 	cfg    config.Config
 	db     *sql.DB
 	secure bool
-
-	mu       sync.Mutex
-	provider *oidc.Provider
 }
 
-// New returns the service. The identity provider is first contacted when
-// somebody signs in, so the dashboard starts even if the provider is down.
-func New(cfg config.Config, db *sql.DB) *Service {
-	return &Service{cfg: cfg, db: db, secure: strings.HasPrefix(cfg.PublicURL, "https://")}
-}
-
-func (s *Service) connect(ctx context.Context) (*oidc.Provider, *oauth2.Config, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.provider == nil {
-		provider, err := oidc.NewProvider(ctx, s.cfg.OIDC.Issuer)
-		if err != nil {
-			return nil, nil, fmt.Errorf("contact identity provider: %w", err)
-		}
-		s.provider = provider
+// New returns the service and registers the dashboard with canopy-signin.
+func New(ctx context.Context, cfg config.Config, db *sql.DB) (*Service, error) {
+	if err := signin.Register(ctx, db, serviceID, cfg.PublicURL+"/auth/callback"); err != nil {
+		return nil, err
 	}
-	return s.provider, &oauth2.Config{
-		ClientID:     s.cfg.OIDC.ClientID,
-		ClientSecret: s.cfg.OIDC.ClientSecret,
-		Endpoint:     s.provider.Endpoint(),
-		RedirectURL:  s.cfg.PublicURL + "/auth/callback",
-		Scopes:       []string{oidc.ScopeOpenID, "email", "profile"},
-	}, nil
+	return &Service{cfg: cfg, db: db, secure: strings.HasPrefix(cfg.PublicURL, "https://")}, nil
 }
 
 // attempt is kept in a cookie, tying the callback to the browser that began.
-type attempt struct{ State, Nonce, Verifier, Return string }
+type attempt struct{ State, Return string }
 
-// Begin returns the address of the provider's login page.
+// Begin returns the address of the login page.
 func (s *Service) Begin(w http.ResponseWriter, r *http.Request) (string, error) {
-	ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
-	defer cancel()
-	_, oauth, err := s.connect(ctx)
+	login, err := signin.LoginURL(r.Context(), s.db)
 	if err != nil {
 		return "", err
 	}
-	a := attempt{State: rand.Text(), Nonce: rand.Text(), Verifier: oauth2.GenerateVerifier(), Return: SafeReturn(r.URL.Query().Get("return"))}
+	to, err := url.Parse(login)
+	if err != nil {
+		return "", fmt.Errorf("login page: %w", err)
+	}
+	a := attempt{State: rand.Text(), Return: SafeReturn(r.URL.Query().Get("return"))}
 	value, err := json.Marshal(a)
 	if err != nil {
 		return "", err
 	}
 	http.SetCookie(w, s.attemptCookie(a.State, base64.RawURLEncoding.EncodeToString(value), int(attemptLifetime.Seconds())))
-	return oauth.AuthCodeURL(a.State, oidc.Nonce(a.Nonce), oauth2.S256ChallengeOption(a.Verifier),
-		oauth2.SetAuthURLParam("prompt", "select_account")), nil
+	query := to.Query()
+	query.Set("service", serviceID)
+	query.Set("state", a.State)
+	to.RawQuery = query.Encode()
+	return to.String(), nil
 }
 
 // Finish completes a sign-in and starts a session. It returns who signed in,
@@ -137,12 +120,8 @@ func (s *Service) Finish(w http.ResponseWriter, r *http.Request) (email, returnT
 		return "", "", err
 	}
 	http.SetCookie(w, s.attemptCookie(a.State, "", -1))
-	if reason := query.Get("error"); reason != "" {
-		return "", "", fmt.Errorf("identity provider refused: %s", reason)
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
-	defer cancel()
-	if email, err = s.identify(ctx, query.Get("code"), a); err != nil {
+	ctx := r.Context()
+	if email, err = signin.Redeem(ctx, s.db, serviceID, query.Get("code")); err != nil {
 		return "", "", err
 	}
 
@@ -179,70 +158,6 @@ func readAttempt(r *http.Request, state string) (attempt, error) {
 		return a, expired
 	}
 	return a, nil
-}
-
-func (s *Service) identify(ctx context.Context, code string, a attempt) (string, error) {
-	provider, oauth, err := s.connect(ctx)
-	if err != nil {
-		return "", err
-	}
-	token, err := oauth.Exchange(ctx, code, oauth2.VerifierOption(a.Verifier))
-	if err != nil {
-		return "", fmt.Errorf("exchange code: %w", err)
-	}
-	raw, ok := token.Extra("id_token").(string)
-	if !ok {
-		return "", errors.New("identity provider returned no ID token")
-	}
-	idToken, err := provider.Verifier(&oidc.Config{ClientID: s.cfg.OIDC.ClientID}).Verify(ctx, raw)
-	if err != nil {
-		return "", fmt.Errorf("verify ID token: %w", err)
-	}
-	if subtle.ConstantTimeCompare([]byte(idToken.Nonce), []byte(a.Nonce)) != 1 {
-		return "", errors.New("ID token belongs to another sign-in")
-	}
-	claims := make(map[string]any)
-	if err := idToken.Claims(&claims); err != nil {
-		return "", fmt.Errorf("read claims: %w", err)
-	}
-	// Many providers only give details in the UserInfo response.
-	if _, ok := claims[s.cfg.OIDC.UsernameClaim]; !ok {
-		info, err := provider.UserInfo(ctx, oauth2.StaticTokenSource(token))
-		if err != nil {
-			return "", fmt.Errorf("fetch user info: %w", err)
-		}
-		if info.Subject != idToken.Subject {
-			return "", errors.New("user info belongs to another user")
-		}
-		extra := make(map[string]any)
-		if err := info.Claims(&extra); err != nil {
-			return "", fmt.Errorf("read user info: %w", err)
-		}
-		for name, value := range extra {
-			if _, ok := claims[name]; !ok {
-				claims[name] = value
-			}
-		}
-	}
-	return s.email(claims)
-}
-
-func (s *Service) email(claims map[string]any) (string, error) {
-	email, _ := claims[s.cfg.OIDC.UsernameClaim].(string)
-	email = strings.ToLower(strings.TrimSpace(email))
-	at := strings.LastIndex(email, "@")
-	if at <= 0 || strings.ContainsAny(email, "\x00\r\n") {
-		return "", fmt.Errorf("claim %q is not an email address", s.cfg.OIDC.UsernameClaim)
-	}
-	if verified, present := claims["email_verified"]; present && verified != true && verified != "true" {
-		return "", errors.New("email address is not verified")
-	}
-	// Anyone can make a personal Google account for an address they once had;
-	// hd proves the organisation still manages it.
-	if hd, _ := claims["hd"].(string); s.cfg.OIDC.Issuer == googleIssuer && !strings.EqualFold(hd, email[at+1:]) {
-		return "", errors.New("not a Google Workspace account")
-	}
-	return email, nil
 }
 
 // Current returns the administrator who sent r, or nil. Permissions are read

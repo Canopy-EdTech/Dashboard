@@ -2,9 +2,13 @@
 
 The dashboard for all Canopy products.
 
-It is one Go program that serves plain web pages in the GOV.UK style. It never
-talks to the products themselves: everything goes through the Postgres database
-they share, one per school.
+It serves plain web pages in the GOV.UK style. It never talks to the products
+themselves: everything goes through the Postgres database they share, one per
+school.
+
+This repository also holds `canopy-signin`, the login service for the dashboard
+and every other Canopy product. It is a separate program, so that pupils'
+devices can reach the login page without being able to reach the dashboard.
 
 ## What it does
 
@@ -15,16 +19,16 @@ they share, one per school.
 
 ## Setup
 
-1. Set up the database of each product you use. For Canopy Filter, that is
-   `db/schema.sql` in its repository, or its migrations when upgrading.
-2. In your OpenID Connect provider, register a client with the redirect address
-   `<public_url>/auth/callback`.
+1. Start each product you use once, so that it sets up its tables. All programs
+   use the same database.
+2. Set up the login service, as described below.
 3. Copy `config.example.json` to `config.json` and fill it in.
 4. Run `go run .`, or `go build` and run `./Dashboard -config config.json`.
 
-The dashboard creates and upgrades its own tables, in a Postgres schema called
-`dashboard`, when it starts. Its database user must be allowed to create that
-schema and to read and change the products' tables.
+The dashboard and `canopy-signin` create and upgrade their own tables, in
+Postgres schemas called `dashboard` and `signin`, when they start. Their
+database user must be allowed to create schemas and to read and change the
+products' tables.
 
 | Setting | Meaning |
 | --- | --- |
@@ -35,10 +39,45 @@ schema and to read and change the products' tables.
 | `timezone` | Zone that times are shown in |
 | `owners` | Email addresses that always have full access. Everyone else is added under Access |
 | `modules` | Products to show |
-| `oidc` | Your identity provider. `username_claim` must hold an email address |
 
 People are signed out after an hour without activity, or after 10 hours.
 Removing someone or changing their permissions applies at once.
+
+## Login service
+
+1. In your OpenID Connect provider, register one web application with the
+   redirect address `<public_url>/callback`, where `public_url` is that of the
+   login service. No other Canopy product needs its own.
+2. Copy `signin.example.json` to `signin.json` and fill it in.
+3. Run `go run ./cmd/canopy-signin`, or `go build ./cmd/canopy-signin` and run
+   `./canopy-signin -config signin.json`.
+
+| Setting | Meaning |
+| --- | --- |
+| `public_url` | How browsers reach the login service, pupils' included. Must be `https`, except on localhost |
+| `issuer`, `client_id`, `client_secret` | Your identity provider |
+| `username_claim` | What identifies people. The dashboard needs it to hold an email address |
+| `allowed_domains` | Email domains that may sign in |
+
+`listen_addr`, `tls_cert_path`, `tls_key_path`, `database_url` and `log_level`
+work as they do for the dashboard.
+
+- **Google**: the issuer is `https://accounts.google.com`.
+- **Microsoft**: the issuer is
+  `https://login.microsoftonline.com/<tenant id>/v2.0`, and `username_claim` is
+  usually `preferred_username`.
+- **Nextcloud** (the "OIDC Identity Provider" app): the issuer is the address of
+  your Nextcloud, and users need a verified email address.
+
+Signing in to one product does not sign anyone in to another: each keeps its own
+session and decides who has access.
+
+A product uses the service by adding its name and return address to
+`signin.services`, sending browsers to the `login_url` in `signin.settings` with
+`service` and `state`, and looking up the `code` they return with in
+`signin.codes`. `internal/signin/client.go` does this for programs in this
+repository. A product must check that `state` belongs to the same browser, and
+only accept codes with its own service name.
 
 ## Adding a product
 
@@ -67,8 +106,10 @@ docker run --rm -d -p 127.0.0.1:54329:5432 -e POSTGRES_PASSWORD=test postgres:17
 env TEST_DATABASE_URL='postgres://postgres:test@127.0.0.1:54329/postgres?sslmode=disable' go test ./...
 ```
 
-`modules/filter/testdata/schema.sql` is a copy of the Filter repository's
-`db/schema.sql`. Update it when that changes.
+`modules/filter/testdata/filter.sql` is a copy of the Filter repository's
+`db/migrations/001_baseline.sql`; add its later migrations when the dashboard
+needs them. The Filter repository's `db/testdata/signin.sql` is a copy of
+`internal/database/migrations/002_signin.sql` here.
 
 ## Licence
 

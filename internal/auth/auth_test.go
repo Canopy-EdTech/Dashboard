@@ -1,100 +1,47 @@
 package auth
 
 import (
+	"context"
 	"crypto/rand"
-	"crypto/rsa"
 	"crypto/sha256"
 	"database/sql"
-	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Canopy-EdTech/Dashboard/internal/config"
 	"github.com/Canopy-EdTech/Dashboard/internal/pgtest"
-	"github.com/coreos/go-oidc/v3/oidc/oidctest"
 )
 
-// newIDP starts an identity provider that signs everybody in with claims.
-// With viaUserInfo, the email address is only in the UserInfo response.
-func newIDP(t *testing.T, claims map[string]any, viaUserInfo bool) string {
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
+func newService(t *testing.T, db *sql.DB) *Service {
+	t.Helper()
+	exec(t, db, `INSERT INTO signin.settings (login_url) VALUES ('https://signin.example/login') ON CONFLICT DO NOTHING`)
+	s, err := New(context.Background(), config.Config{PublicURL: "https://dash.example", Owners: []string{"owner@school.example"}}, db)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var issuer, nonce, challenge string
-	keys := &oidctest.Server{PublicKeys: []oidctest.PublicKey{{PublicKey: key.Public(), KeyID: "k", Algorithm: "RS256"}}}
-	reply := func(w http.ResponseWriter, v any) {
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(v)
-	}
-	mux := http.NewServeMux()
-	mux.Handle("/", keys)
-	mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
-		reply(w, map[string]any{"issuer": issuer, "authorization_endpoint": issuer + "/auth", "token_endpoint": issuer + "/token",
-			"userinfo_endpoint": issuer + "/userinfo", "jwks_uri": issuer + "/keys", "id_token_signing_alg_values_supported": []string{"RS256"}})
-	})
-	mux.HandleFunc("/userinfo", func(w http.ResponseWriter, _ *http.Request) {
-		info := map[string]any{"sub": "1"}
-		if viaUserInfo {
-			for k, v := range claims {
-				info[k] = v
-			}
-		}
-		reply(w, info)
-	})
-	mux.HandleFunc("/auth", func(w http.ResponseWriter, r *http.Request) {
-		q := r.URL.Query()
-		nonce, challenge = q.Get("nonce"), q.Get("code_challenge")
-		http.Redirect(w, r, q.Get("redirect_uri")+"?code=c&state="+q.Get("state"), http.StatusFound)
-	})
-	mux.HandleFunc("/token", func(w http.ResponseWriter, r *http.Request) {
-		sum := sha256.Sum256([]byte(r.FormValue("code_verifier")))
-		if base64.RawURLEncoding.EncodeToString(sum[:]) != challenge {
-			http.Error(w, "bad verifier", http.StatusBadRequest)
-			return
-		}
-		all := map[string]any{"iss": issuer, "aud": "client", "sub": "1", "nonce": nonce, "exp": time.Now().Add(time.Hour).Unix()}
-		if !viaUserInfo {
-			for k, v := range claims {
-				all[k] = v
-			}
-		}
-		raw, _ := json.Marshal(all)
-		reply(w, map[string]any{"access_token": "a", "token_type": "Bearer", "id_token": oidctest.SignIDToken(key, "k", "RS256", string(raw))})
-	})
-	srv := httptest.NewServer(mux)
-	t.Cleanup(srv.Close)
-	issuer = srv.URL
-	keys.SetIssuer(issuer)
-	return issuer
+	return s
 }
 
-func newService(db *sql.DB, issuer string) *Service {
-	return New(config.Config{PublicURL: "https://dash.example", Owners: []string{"owner@school.example"},
-		OIDC: config.OIDC{Issuer: issuer, ClientID: "client", ClientSecret: "s", UsernameClaim: "email"}}, db)
-}
-
-// signIn goes through the whole sign-in and returns the resulting cookies.
-func signIn(t *testing.T, s *Service, tamper func(callback *http.Request)) (cookies []*http.Cookie, email, to string, err error) {
+// signIn goes through a sign-in as email and returns the resulting cookies.
+func signIn(t *testing.T, s *Service, email string, tamper func(callback *http.Request)) (cookies []*http.Cookie, who, to string, err error) {
 	t.Helper()
 	w := httptest.NewRecorder()
 	login, err := s.Begin(w, httptest.NewRequest("GET", "/auth/start?return=/filter/rules", nil))
 	if err != nil {
 		t.Fatal(err)
 	}
-	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	resp, err := client.Get(login)
-	if err != nil {
-		t.Fatal(err)
+	u, _ := url.Parse(login)
+	if u.Host != "signin.example" || u.Path != "/login" || u.Query().Get("service") != "dashboard" {
+		t.Fatalf("sent to %s", login)
 	}
-	resp.Body.Close()
-	callback := httptest.NewRequest("GET", resp.Header.Get("Location"), nil)
+	code := rand.Text()
+	sum := sha256.Sum256([]byte(code))
+	exec(t, s.db, `INSERT INTO signin.codes VALUES ($1, 'dashboard', $2, now() + interval '1 minute')`, sum[:], email)
+	callback := httptest.NewRequest("GET", "/auth/callback?"+url.Values{"code": {code}, "state": {u.Query().Get("state")}}.Encode(), nil)
 	for _, c := range w.Result().Cookies() {
 		callback.AddCookie(c)
 	}
@@ -102,8 +49,8 @@ func signIn(t *testing.T, s *Service, tamper func(callback *http.Request)) (cook
 		tamper(callback)
 	}
 	w = httptest.NewRecorder()
-	email, to, err = s.Finish(w, callback)
-	return w.Result().Cookies(), email, to, err
+	who, to, err = s.Finish(w, callback)
+	return w.Result().Cookies(), who, to, err
 }
 
 func with(cookies []*http.Cookie) *http.Request {
@@ -134,29 +81,31 @@ func exec(t *testing.T, db *sql.DB, query string, args ...any) {
 
 func TestOwner(t *testing.T) {
 	db := pgtest.NewDB(t)
-	for _, viaUserInfo := range []bool{false, true} {
-		s := newService(db, newIDP(t, map[string]any{"email": "Owner@School.example", "email_verified": true}, viaUserInfo))
-		cookies, _, to, err := signIn(t, s, nil)
-		if err != nil || to != "/filter/rules" {
-			t.Fatalf("to %q, err %v", to, err)
-		}
-		r := with(cookies)
-		if a := current(t, s, r); a == nil || !a.Owner || !a.Can("anything.at-all") {
-			t.Fatalf("admin = %+v", a)
-		}
-		if err := s.End(httptest.NewRecorder(), r); err != nil {
-			t.Fatal(err)
-		}
-		if current(t, s, r) != nil {
-			t.Error("the session still works after signing out")
-		}
+	s := newService(t, db)
+	var complete string
+	if err := db.QueryRow(`SELECT complete_url FROM signin.services WHERE id = 'dashboard'`).Scan(&complete); err != nil || complete != "https://dash.example/auth/callback" {
+		t.Fatalf("registered %q, %v", complete, err)
+	}
+	cookies, _, to, err := signIn(t, s, "owner@school.example", nil)
+	if err != nil || to != "/filter/rules" {
+		t.Fatalf("to %q, err %v", to, err)
+	}
+	r := with(cookies)
+	if a := current(t, s, r); a == nil || !a.Owner || !a.Can("anything.at-all") {
+		t.Fatalf("admin = %+v", a)
+	}
+	if err := s.End(httptest.NewRecorder(), r); err != nil {
+		t.Fatal(err)
+	}
+	if current(t, s, r) != nil {
+		t.Error("the session still works after signing out")
 	}
 }
 
 func TestListedAdmin(t *testing.T) {
 	db := pgtest.NewDB(t, `INSERT INTO dashboard.admins VALUES ('it@school.example', now(), 'x'); INSERT INTO dashboard.admin_permissions VALUES ('it@school.example', 'filter.rules')`)
-	s := newService(db, newIDP(t, map[string]any{"email": "it@school.example"}, false))
-	cookies, _, _, err := signIn(t, s, nil)
+	s := newService(t, db)
+	cookies, _, _, err := signIn(t, s, "it@school.example", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,40 +134,25 @@ func TestListedAdmin(t *testing.T) {
 
 func TestRefused(t *testing.T) {
 	db := pgtest.NewDB(t)
-	s := newService(db, newIDP(t, map[string]any{"email": "pupil@school.example"}, false))
-	if cookies, email, _, err := signIn(t, s, nil); !errors.Is(err, ErrNoAccess) || email != "pupil@school.example" || current(t, s, with(cookies)) != nil {
+	s := newService(t, db)
+	if cookies, email, _, err := signIn(t, s, "pupil@school.example", nil); !errors.Is(err, ErrNoAccess) || email != "pupil@school.example" || current(t, s, with(cookies)) != nil {
 		t.Errorf("someone else: email %q, err %v", email, err)
 	}
-	for name, claims := range map[string]map[string]any{
-		"unverified": {"email_verified": false}, "unverified text": {"email_verified": "false"}, "no address": {"email": "owner"},
-		"other audience": {"aud": "other"}, "expired": {"exp": 1}, "other nonce": {"nonce": "other"},
+	exec(t, db, `INSERT INTO signin.services VALUES ('filter', 'https://x.example/')`)
+	for name, tamper := range map[string]func(*http.Request){
+		"started in another browser": func(r *http.Request) { r.Header.Del("Cookie") },
+		"unknown state":              func(r *http.Request) { r.URL.RawQuery = strings.Replace(r.URL.RawQuery, "state=", "state=x", 1) },
+		"unknown code":               func(r *http.Request) { r.URL.RawQuery = strings.Replace(r.URL.RawQuery, "code=", "code=x", 1) },
+		"expired code":               func(*http.Request) { exec(t, db, `UPDATE signin.codes SET expires_at = now() - interval '1 second'`) },
+		"code for the filter":        func(*http.Request) { exec(t, db, `UPDATE signin.codes SET service = 'filter'`) },
 	} {
-		all := map[string]any{"email": "owner@school.example"}
-		for k, v := range claims {
-			all[k] = v
-		}
-		if _, _, _, err := signIn(t, newService(db, newIDP(t, all, false)), nil); err == nil || errors.Is(err, ErrNoAccess) {
-			t.Errorf("%s: err = %v", name, err)
+		if cookies, _, _, err := signIn(t, s, "owner@school.example", tamper); err == nil || current(t, s, with(cookies)) != nil {
+			t.Errorf("%s: accepted", name)
 		}
 	}
-	owner := newService(db, newIDP(t, map[string]any{"email": "owner@school.example"}, false))
-	if _, _, _, err := signIn(t, owner, func(r *http.Request) { r.Header.Del("Cookie") }); err == nil {
-		t.Error("finished a sign-in started in another browser")
-	}
-	if _, _, _, err := signIn(t, owner, func(r *http.Request) {
-		r.URL.RawQuery = url.Values{"code": {"c"}, "state": {"other"}}.Encode()
-	}); err == nil {
-		t.Error("accepted an unknown state")
-	}
-}
-
-func TestGoogleNeedsWorkspace(t *testing.T) {
-	s := newService(nil, googleIssuer)
-	if _, err := s.email(map[string]any{"email": "a@school.example"}); err == nil {
-		t.Error("accepted a personal account")
-	}
-	if _, err := s.email(map[string]any{"email": "a@school.example", "hd": "school.example"}); err != nil {
-		t.Error(err)
+	exec(t, db, `DELETE FROM signin.settings`)
+	if _, err := s.Begin(httptest.NewRecorder(), httptest.NewRequest("GET", "/auth/start", nil)); err == nil {
+		t.Error("began a sign-in without canopy-signin")
 	}
 }
 

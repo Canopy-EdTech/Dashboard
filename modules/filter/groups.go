@@ -35,11 +35,11 @@ type groupRow struct {
 
 const groupColumns = `
 SELECT g.id, g.name, g.require_sign_in, g.safe_search, g.youtube_mode,
-       ARRAY(SELECT network::text FROM group_networks n WHERE n.group_id = g.id ORDER BY network),
-       (SELECT count(*) FROM rule_groups rg WHERE rg.group_id = g.id),
-       (SELECT count(*) FROM users u WHERE u.group_id = g.id),
-       NOT EXISTS (SELECT 1 FROM sign_in_settings WHERE login_url IS NOT NULL)
-FROM groups g`
+       ARRAY(SELECT network::text FROM filter.group_networks n WHERE n.group_id = g.id ORDER BY network),
+       (SELECT count(*) FROM filter.rule_groups rg WHERE rg.group_id = g.id),
+       (SELECT count(*) FROM filter.users u WHERE u.group_id = g.id),
+       NOT EXISTS (SELECT 1 FROM signin.settings, filter.sign_in_settings WHERE browser_sign_in)
+FROM filter.groups g`
 
 func scanGroup(scan func(...any) error) (groupRow, error) {
 	var g groupRow
@@ -82,7 +82,7 @@ func (m *Module) createGroup(c *dash.Ctx) error {
 	}
 	var id int
 	err = c.Change("added group", name, nil, func(tx *sql.Tx) error {
-		return tx.QueryRowContext(c.Context(), `INSERT INTO groups (name) VALUES ($1) RETURNING id`, name).Scan(&id)
+		return tx.QueryRowContext(c.Context(), `INSERT INTO filter.groups (name) VALUES ($1) RETURNING id`, name).Scan(&id)
 	})
 	if isCode(err, uniqueViolation) {
 		form.Fail("name", "There is already a group with this name")
@@ -146,7 +146,7 @@ func (m *Module) saveGroup(c *dash.Ctx) error {
 		"after":  map[string]any{"name": name, "require_sign_in": require, "safe_search": safeSearch, "youtube": youTube},
 	}
 	err = c.Change("changed group", name, details, func(tx *sql.Tx) error {
-		return affected(tx.ExecContext(c.Context(), `UPDATE groups SET name = $2, require_sign_in = $3, safe_search = $4, youtube_mode = $5 WHERE id = $1`, g.ID, name, require, safeSearch, youTube))
+		return affected(tx.ExecContext(c.Context(), `UPDATE filter.groups SET name = $2, require_sign_in = $3, safe_search = $4, youtube_mode = $5 WHERE id = $1`, g.ID, name, require, safeSearch, youTube))
 	})
 	if isCode(err, uniqueViolation) {
 		form.Fail("name", "There is already a group with this name")
@@ -172,7 +172,7 @@ func (m *Module) deleteGroup(c *dash.Ctx) error {
 		return dash.ErrForbidden
 	}
 	err = c.Change("deleted group", g.Name, nil, func(tx *sql.Tx) error {
-		return affected(tx.ExecContext(c.Context(), `DELETE FROM groups WHERE id = $1`, g.ID))
+		return affected(tx.ExecContext(c.Context(), `DELETE FROM filter.groups WHERE id = $1`, g.ID))
 	})
 	if isCode(err, foreignKeyViolation) || isCode(err, "23001") {
 		return inUse()
@@ -220,12 +220,12 @@ func (m *Module) addNetwork(c *dash.Ctx) error {
 		return fail(err.Error())
 	}
 	err = c.Change("added network to group", g.Name, map[string]any{"network": network.String()}, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(c.Context(), `INSERT INTO group_networks (network, group_id) VALUES ($1, $2)`, network.String(), g.ID)
+		_, err := tx.ExecContext(c.Context(), `INSERT INTO filter.group_networks (network, group_id) VALUES ($1, $2)`, network.String(), g.ID)
 		return err
 	})
 	if isCode(err, uniqueViolation) {
 		var owner string
-		if err := m.db.QueryRowContext(c.Context(), `SELECT g.name FROM group_networks n JOIN groups g ON g.id = n.group_id WHERE n.network = $1`, network.String()).Scan(&owner); err != nil {
+		if err := m.db.QueryRowContext(c.Context(), `SELECT g.name FROM filter.group_networks n JOIN filter.groups g ON g.id = n.group_id WHERE n.network = $1`, network.String()).Scan(&owner); err != nil {
 			return err
 		}
 		return fail("This network already belongs to " + owner)
@@ -250,7 +250,7 @@ func (m *Module) deleteNetwork(c *dash.Ctx) error {
 		return dash.ErrNotFound
 	}
 	err = c.Change("removed network from group", g.Name, map[string]any{"network": network.String()}, func(tx *sql.Tx) error {
-		return affected(tx.ExecContext(c.Context(), `DELETE FROM group_networks WHERE network = $1 AND group_id = $2`, network.String(), g.ID))
+		return affected(tx.ExecContext(c.Context(), `DELETE FROM filter.group_networks WHERE network = $1 AND group_id = $2`, network.String(), g.ID))
 	})
 	if err != nil {
 		return err
@@ -268,7 +268,7 @@ func (m *Module) showPeople(c *dash.Ctx, form *dash.Form) error {
 		return err
 	}
 	rows, err := m.db.QueryContext(c.Context(), `
-SELECT u.username, g.name FROM users u JOIN groups g ON g.id = u.group_id
+SELECT u.username, g.name FROM filter.users u JOIN filter.groups g ON g.id = u.group_id
 WHERE u.username LIKE $1 AND u.username > $2 ORDER BY u.username LIMIT $3`,
 		"%"+escapeLike(strings.ToLower(search))+"%", c.R.URL.Query().Get("after"), peoplePageSize+1)
 	if err != nil {
@@ -324,7 +324,7 @@ func (m *Module) addPerson(c *dash.Ctx) error {
 		return m.showPeople(c, form)
 	}
 	err = c.Change("put person in group", username, map[string]any{"group": group}, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(c.Context(), `INSERT INTO users (username, group_id) VALUES ($1, $2) ON CONFLICT (username) DO UPDATE SET group_id = EXCLUDED.group_id`, username, form.Get("group"))
+		_, err := tx.ExecContext(c.Context(), `INSERT INTO filter.users (username, group_id) VALUES ($1, $2) ON CONFLICT (username) DO UPDATE SET group_id = EXCLUDED.group_id`, username, form.Get("group"))
 		return err
 	})
 	if err != nil {
@@ -340,7 +340,7 @@ func (m *Module) deletePerson(c *dash.Ctx) error {
 	}
 	username := form.Get("username")
 	err = c.Change("took person out of group", username, nil, func(tx *sql.Tx) error {
-		return affected(tx.ExecContext(c.Context(), `DELETE FROM users WHERE username = $1`, username))
+		return affected(tx.ExecContext(c.Context(), `DELETE FROM filter.users WHERE username = $1`, username))
 	})
 	if err != nil {
 		return err
