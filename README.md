@@ -107,8 +107,8 @@ env TEST_DATABASE_URL='postgres://postgres:test@127.0.0.1:54329/postgres?sslmode
 ```
 
 `modules/filter/testdata/filter.sql` is a copy of the Filter repository's
-`db/migrations/001_baseline.sql`; add its later migrations when the dashboard
-needs them. The Filter repository's `db/testdata/signin.sql` is a copy of
+`db/migrations/001_baseline.sql`, and the numbered files next to it are copies
+of its later migrations. The Filter repository's `db/testdata/signin.sql` is a copy of
 `internal/database/migrations/002_signin.sql` here.
 
 ## Licence

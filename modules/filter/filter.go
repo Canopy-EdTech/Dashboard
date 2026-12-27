@@ -66,7 +66,7 @@ func (m *Module) Templates() fs.FS {
 
 // schemaVersion is the oldest version of the filter's tables these pages work
 // with: the number of its newest migration they rely on.
-const schemaVersion = 1
+const schemaVersion = 2
 
 func (m *Module) Check(ctx context.Context) error {
 	var exists bool

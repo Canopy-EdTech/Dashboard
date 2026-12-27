@@ -14,15 +14,18 @@ import (
 	"github.com/Canopy-EdTech/Dashboard/internal/pgtest"
 )
 
-// baseline is a copy of db/migrations/001_baseline.sql in the Filter
-// repository.
-//
-//go:embed testdata/filter.sql
-var baseline string
+// These are copies of 001_baseline.sql and 002_accept_sign_in.sql, from
+// db/migrations in the Filter repository.
+var (
+	//go:embed testdata/filter.sql
+	baseline string
+	//go:embed testdata/filter_002.sql
+	acceptSignIn string
+)
 
 // schema sets up the filter's tables as the filter does.
 var schema = `BEGIN; CREATE SCHEMA filter; SET LOCAL search_path TO filter;
-CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY); INSERT INTO schema_migrations VALUES (1);` + baseline + `COMMIT;`
+CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY); INSERT INTO schema_migrations VALUES (1), (2);` + baseline + acceptSignIn + `COMMIT;`
 
 var form = dashtest.Form
 
@@ -79,6 +82,7 @@ func TestRules(t *testing.T) {
 
 	s.Want(t, "/filter/rules/new", form(), 422, "Choose a website", "Choose block", "Enter a website", "at least one group", "Choose when")
 	s.Want(t, "/filter/rules/new", form("type", "keyword", "pattern", "some words", "action", "accept", "groups", "1", "when", "always"), 422, "can only be blocked")
+	s.Want(t, "/filter/rules/new", form("type", "keyword", "pattern", "some words", "action", "accept_sign_in", "groups", "1", "when", "always"), 422, "can only be blocked")
 	s.Want(t, "/filter/rules/new", form("type", "domain", "pattern", "a.example", "action", "block", "groups", "1", "when", "times", "start", "9"), 422, "at least one day", "start time", "end time")
 	s.Want(t, "/filter/rules/new", form("type", "domain", "pattern", "https://Games.Example/play?x=1", "action", "block", "groups", "1", "groups", "2", "groups", "99", "when", "always"), 303)
 	if got := one(t, db, `SELECT r.type||' '||pattern||' '||action||' '||start_time||' '||end_time||' '||days_mask FROM filter.rules r JOIN filter.rule_schedules ON rule_id = r.id`); got != "domain games.example block 00:00:00 23:59:59.999999 127" {
@@ -100,11 +104,14 @@ func TestRules(t *testing.T) {
 	if got := one(t, db, `SELECT pattern||' '||action||' '||(SELECT string_agg(group_id::text, ',') FROM filter.rule_groups)||' '||(SELECT count(*) FROM filter.rule_schedules) FROM filter.rules`); got != "other.example accept 2 1" {
 		t.Errorf("after saving: %q", got)
 	}
+	s.Want(t, "/filter/rules/1", form("type", "domain", "pattern", "other.example", "action", "accept_sign_in", "groups", "2"), 303)
+	s.Want(t, "/filter/rules", nil, 200, "Accept with sign in")
+	s.Want(t, "/filter/rules/1", nil, 200, `value="accept_sign_in" checked`)
 	s.Want(t, "/filter/rules/1/delete", nil, 200, "other.example", "Staff")
 	s.Want(t, "/filter/rules/1/delete", form(), 303)
 	s.Want(t, "/filter/rules/1", nil, 404)
 	s.Want(t, "/filter/rules/junk", nil, 404)
-	if got := one(t, db, `SELECT string_agg(action, ', ' ORDER BY id) FROM dashboard.audit_log`); got != "added group, added rule, removed time from rule, added time to rule, changed rule, deleted rule" {
+	if got := one(t, db, `SELECT string_agg(action, ', ' ORDER BY id) FROM dashboard.audit_log`); got != "added group, added rule, removed time from rule, added time to rule, changed rule, changed rule, deleted rule" {
 		t.Errorf("audit log: %s", got)
 	}
 }

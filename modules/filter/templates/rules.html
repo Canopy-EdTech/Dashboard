@@ -12,7 +12,7 @@
   <thead class="govuk-table__head"><tr class="govuk-table__row"><th scope="col" class="govuk-table__header">Website or phrase</th><th scope="col" class="govuk-table__header">Action</th><th scope="col" class="govuk-table__header">Groups</th><th scope="col" class="govuk-table__header">When</th></tr></thead>
   <tbody class="govuk-table__body">{{range .Data.Rules}}<tr class="govuk-table__row">
     <td class="govuk-table__cell canopy-url"><a class="govuk-link" href="/filter/rules/{{.ID}}">{{.Pattern}}</a>{{if eq .Type "keyword"}} <span class="govuk-hint govuk-!-font-size-16">phrase</span>{{end}}</td>
-    <td class="govuk-table__cell">{{if eq .Action "block"}}<strong class="govuk-tag govuk-tag--red">Block</strong>{{else}}<strong class="govuk-tag govuk-tag--green">Accept</strong>{{end}}</td>
+    <td class="govuk-table__cell">{{if eq .Action "block"}}<strong class="govuk-tag govuk-tag--red">Block</strong>{{else if eq .Action "accept_sign_in"}}<strong class="govuk-tag govuk-tag--turquoise">Accept with sign in</strong>{{else}}<strong class="govuk-tag govuk-tag--green">Accept</strong>{{end}}</td>
     <td class="govuk-table__cell">{{range $i, $g := .Groups}}{{if $i}}, {{end}}{{$g}}{{else}}<strong class="govuk-tag govuk-tag--yellow">Nobody</strong>{{end}}</td>
     <td class="govuk-table__cell">{{range $i, $p := .Periods}}{{if $i}}<br>{{end}}{{$p}}{{else}}<strong class="govuk-tag govuk-tag--yellow">Never</strong>{{end}}</td>
   </tr>{{end}}</tbody>

@@ -32,6 +32,7 @@ var (
 	actionOptions = []dash.Option{
 		{Value: "block", Label: "Block"},
 		{Value: "accept", Label: "Accept", Hint: "The site is never inspected, and works without signing in"},
+		{Value: "accept_sign_in", Label: "Accept with sign in", Hint: "People must sign in first, even if their group doesn't require it. After that, the site is never inspected. Don't use this for the site people sign in with"},
 	}
 	whenOptions = []dash.Option{{Value: "always", Label: "All the time"}, {Value: "times", Label: "At certain times"}}
 	dayNames    = []string{"Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"}
@@ -201,7 +202,7 @@ func (m *Module) readRule(ctx context.Context, form *dash.Form) (kind, pattern, 
 		form.Fail("type", "Choose a website or a word or phrase")
 	}
 	if !validOption(actionOptions, action) {
-		form.Fail("action", "Choose block or accept")
+		form.Fail("action", "Choose block, accept or accept with sign in")
 	}
 	switch {
 	case pattern == "":
@@ -216,7 +217,7 @@ func (m *Module) readRule(ctx context.Context, form *dash.Form) (kind, pattern, 
 		if len([]rune(pattern)) < 2 {
 			form.Fail("pattern", "The word or phrase must be at least 2 characters")
 		}
-		if action == "accept" {
+		if action == "accept" || action == "accept_sign_in" {
 			form.Fail("action", "Words and phrases can only be blocked")
 		}
 	}
