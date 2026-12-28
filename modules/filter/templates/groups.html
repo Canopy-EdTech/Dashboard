@@ -4,13 +4,13 @@
 <ol class="govuk-list govuk-list--number"><li>their own entry under <a class="govuk-link" href="/filter/people">People</a></li><li>their groups at your login provider, if linked under <a class="govuk-link" href="/filter/login-groups">Login groups</a></li><li>the network they are on</li></ol>
 <p class="govuk-body">Everyone else is in Default.</p>
 <table class="govuk-table">
-  <thead class="govuk-table__head"><tr class="govuk-table__row"><th scope="col" class="govuk-table__header">Group</th><th scope="col" class="govuk-table__header">Networks</th><th scope="col" class="govuk-table__header">Sign-in</th><th scope="col" class="govuk-table__header">SafeSearch</th><th scope="col" class="govuk-table__header">YouTube</th><th scope="col" class="govuk-table__header govuk-table__header--numeric">Rules</th><th scope="col" class="govuk-table__header govuk-table__header--numeric">People</th></tr></thead>
+  <thead class="govuk-table__head"><tr class="govuk-table__row"><th scope="col" class="govuk-table__header">Group</th><th scope="col" class="govuk-table__header">Networks</th><th scope="col" class="govuk-table__header">Sign-in</th><th scope="col" class="govuk-table__header">SafeSearch</th><th scope="col" class="govuk-table__header">YouTube Restricted Mode</th><th scope="col" class="govuk-table__header govuk-table__header--numeric">Rules</th><th scope="col" class="govuk-table__header govuk-table__header--numeric">People</th></tr></thead>
   <tbody class="govuk-table__body">{{range .Data}}<tr class="govuk-table__row">
     <td class="govuk-table__cell"><a class="govuk-link" href="/filter/groups/{{.ID}}">{{.Name}}</a></td>
     <td class="govuk-table__cell">{{if .Default}}All others{{end}}{{range $i, $n := .Networks}}{{if $i}}<br>{{end}}{{$n}}{{end}}</td>
     <td class="govuk-table__cell">{{if .RequireSignIn}}Required{{else}}Not required{{end}}</td>
     <td class="govuk-table__cell">{{if .SafeSearch}}On{{else}}Off{{end}}</td>
-    <td class="govuk-table__cell">{{if eq .YouTube "off"}}Unrestricted{{else if eq .YouTube "strict"}}Strict{{else}}Moderate{{end}}</td>
+    <td class="govuk-table__cell">{{if eq .YouTube "off"}}Off{{else if eq .YouTube "strict"}}Strict{{else}}Moderate{{end}}</td>
     <td class="govuk-table__cell govuk-table__cell--numeric">{{.Rules}}</td><td class="govuk-table__cell govuk-table__cell--numeric">{{.People}}</td>
   </tr>{{end}}</tbody>
 </table>

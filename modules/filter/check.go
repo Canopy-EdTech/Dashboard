@@ -122,6 +122,7 @@ type checkResult struct {
 	Others                   []otherRule
 	Keywords                 int  // blocked words in force
 	SignInFirst              bool // the group requires it
+	YouTube                  bool // this is YouTube, and more is set for it
 }
 
 func (m *Module) check(c *dash.Ctx) error {
@@ -203,6 +204,14 @@ FROM filter.groups g WHERE g.id = $1`, result.GroupID).Scan(&result.Group, &resu
 		return nil
 	}
 	result.Outcome = "inspect"
+	if covers("youtube.com", result.Host) {
+		if err := m.db.QueryRowContext(ctx, `
+SELECT youtube_only_allowed OR youtube_shorts <> 'allow' OR youtube_hide_comments OR youtube_mode <> 'off'
+    OR EXISTS (SELECT 1 FROM filter.rules r JOIN filter.rule_groups rg ON rg.rule_id = r.id WHERE rg.group_id = g.id AND r.type LIKE 'youtube%')
+FROM filter.groups g WHERE id = $1`, result.GroupID).Scan(&result.YouTube); err != nil {
+			return err
+		}
+	}
 	keywords, err := m.queryRules(ctx, `
 WHERE r.type = 'keyword' AND r.action = 'block' AND EXISTS (SELECT 1 FROM filter.rule_groups rg WHERE rg.rule_id = r.id AND rg.group_id = $1)`, result.GroupID)
 	if err != nil {
@@ -293,7 +302,7 @@ func (m *Module) groupRules(ctx context.Context, group int) ([]ruleList, error) 
 			continue
 		}
 		var err error
-		if list.Rules, err = m.queryRules(ctx, where+` ORDER BY lower(r.pattern), r.id LIMIT `+strconv.Itoa(rulesPerList), group, action.Value); err != nil {
+		if list.Rules, err = m.queryRules(ctx, where+` ORDER BY lower(COALESCE(r.label, r.pattern)), r.id LIMIT `+strconv.Itoa(rulesPerList), group, action.Value); err != nil {
 			return nil, err
 		}
 		lists = append(lists, list)

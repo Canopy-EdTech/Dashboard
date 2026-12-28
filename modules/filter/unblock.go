@@ -1,6 +1,7 @@
 package filter
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -24,9 +25,48 @@ type blockedPage struct {
 	Person, IP               string
 	GroupID                  int
 	Group, Host, URL, Reason string
-	DecidedBy                string
-	DecidedAt                time.Time
+	youTubeItem
+	DecidedBy string
+	DecidedAt time.Time
 }
+
+// youTubeItem is the video or channel a block is about, if it is about one.
+// Only the ID is certain to be known.
+type youTubeItem struct {
+	YouTubeID, Title             string
+	ChannelID, Channel, Category string
+}
+
+// IsChannel reports whether a channel's page was blocked, not a video.
+func (i youTubeItem) IsChannel() bool { return channelID.MatchString(i.YouTubeID) }
+
+// Address is where to see it.
+func (i youTubeItem) Address() string {
+	kind := typeVideo
+	if i.IsChannel() {
+		kind = typeChannel
+	}
+	return ruleRow{Type: kind, Pattern: i.YouTubeID}.Address()
+}
+
+// Name is what to call the blocked page.
+func (b blockedPage) Name() string {
+	if b.Title != "" {
+		return b.Title
+	}
+	return b.Host
+}
+
+// ByYouTubeRule reports whether a rule for something on YouTube caused the
+// block. Its reasons start with this in the filter.
+func (b blockedPage) ByYouTubeRule() bool { return strings.HasPrefix(b.Reason, "YouTube ") }
+
+// ByShorts reports whether it was blocked for being a Short.
+func (b blockedPage) ByShorts() bool { return strings.HasPrefix(b.Reason, "YouTube Shorts") }
+
+// OnYouTube reports whether the answer is about a video or channel, rather
+// than a website.
+func (b blockedPage) OnYouTube() bool { return b.YouTubeID != "" && (b.ByYouTubeRule() || b.ByWord()) }
 
 // ByWord reports whether a word on the page caused the block, rather than the
 // website.
@@ -35,11 +75,13 @@ func (b blockedPage) ByWord() bool { return strings.HasPrefix(b.Reason, "keyword
 const requestColumns = `
 SELECT u.request_id, u.status, u.requested_at, u.blocked_at, COALESCE(u.user_name, ''), COALESCE(host(u.client_ip), ''),
        u.group_id, COALESCE(g.name, 'Deleted group'), u.host, COALESCE(u.url, ''), COALESCE(u.reason, ''),
-       COALESCE(u.decided_by, ''), COALESCE(u.decided_at, u.requested_at)
-FROM filter.unblock_requests u LEFT JOIN filter.groups g ON g.id = u.group_id`
+       COALESCE(u.decided_by, ''), COALESCE(u.decided_at, u.requested_at),
+       COALESCE(u.youtube_id, ''), COALESCE(y.title, ''), COALESCE(y.channel_id, ''), COALESCE(y.channel_name, ''), COALESCE(y.category, '')
+FROM filter.unblock_requests u LEFT JOIN filter.groups g ON g.id = u.group_id LEFT JOIN filter.youtube_items y ON y.id = u.youtube_id`
 
 func scanRequest(scan func(...any) error) (b blockedPage, err error) {
-	err = scan(&b.ID, &b.Status, &b.RequestedAt, &b.BlockedAt, &b.Person, &b.IP, &b.GroupID, &b.Group, &b.Host, &b.URL, &b.Reason, &b.DecidedBy, &b.DecidedAt)
+	err = scan(&b.ID, &b.Status, &b.RequestedAt, &b.BlockedAt, &b.Person, &b.IP, &b.GroupID, &b.Group, &b.Host, &b.URL, &b.Reason, &b.DecidedBy, &b.DecidedAt,
+		&b.YouTubeID, &b.Title, &b.ChannelID, &b.Channel, &b.Category)
 	return b, err
 }
 
@@ -106,9 +148,11 @@ func (m *Module) blockedPage(ctx context.Context, id string) (blockedPage, error
 	b = blockedPage{ID: id}
 	err = m.db.QueryRowContext(ctx, `
 SELECT l.logged_at, COALESCE(l.user_name, ''), COALESCE(host(l.client_ip), ''), l.group_id, COALESCE(g.name, 'Deleted group'),
-       l.host, COALESCE(l.url, ''), COALESCE(l.reason, '')
-FROM filter.access_log l LEFT JOIN filter.groups g ON g.id = l.group_id
-WHERE l.request_id = $1 AND l.kind = 'block' LIMIT 1`, id).Scan(&b.BlockedAt, &b.Person, &b.IP, &b.GroupID, &b.Group, &b.Host, &b.URL, &b.Reason)
+       l.host, COALESCE(l.url, ''), COALESCE(l.reason, ''),
+       COALESCE(l.youtube_id, ''), COALESCE(y.title, ''), COALESCE(y.channel_id, ''), COALESCE(y.channel_name, ''), COALESCE(y.category, '')
+FROM filter.access_log l LEFT JOIN filter.groups g ON g.id = l.group_id LEFT JOIN filter.youtube_items y ON y.id = l.youtube_id
+WHERE l.request_id = $1 AND l.kind = 'block' LIMIT 1`, id).Scan(&b.BlockedAt, &b.Person, &b.IP, &b.GroupID, &b.Group, &b.Host, &b.URL, &b.Reason,
+		&b.YouTubeID, &b.Title, &b.ChannelID, &b.Channel, &b.Category)
 	return b, err
 }
 
@@ -135,7 +179,7 @@ func (m *Module) unblockRequest(c *dash.Ctx) error {
 		}
 	}
 	// People think of www.example.com and example.com as the same site.
-	return m.showRequest(c, b, dash.NewForm("site", strings.TrimPrefix(b.Host, "www."), "group", strconv.Itoa(b.GroupID)))
+	return m.showRequest(c, b, dash.NewForm("site", strings.TrimPrefix(b.Host, "www."), "group", strconv.Itoa(b.GroupID), "what", "video"))
 }
 
 func (m *Module) showRequest(c *dash.Ctx, b blockedPage, form *dash.Form) error {
@@ -150,7 +194,7 @@ func (m *Module) showRequest(c *dash.Ctx, b blockedPage, form *dash.Form) error 
 			return err
 		}
 	}
-	return c.RenderForm("unblock-request", b.Host, form, map[string]any{"Block": b, "Groups": groups, "Now": now})
+	return c.RenderForm("unblock-request", b.Name(), form, map[string]any{"Block": b, "Groups": groups, "Now": now, "What": b.choices()})
 }
 
 // allowSite changes the rules so that a group can open host, and says how.
@@ -180,14 +224,7 @@ func allowSite(ctx context.Context, tx *sql.Tx, host string, group int, byWord b
 		}
 	}
 	if (byWord || blockedAbove) && !accepted {
-		var id int
-		if err := tx.QueryRowContext(ctx, `INSERT INTO filter.rules (type, pattern, action) VALUES ('domain', $1, 'accept') RETURNING id`, host).Scan(&id); err != nil {
-			return nil, err
-		}
-		if err := setGroups(ctx, tx, id, []string{strconv.Itoa(group)}); err != nil {
-			return nil, err
-		}
-		if err := insertPeriod(ctx, tx, id, period{Start: dayStart, End: dayEnd, Days: everyDay}); err != nil {
+		if _, err := insertRule(ctx, tx, ruleRow{Type: "domain", Pattern: host, Action: "accept", GroupIDs: []string{strconv.Itoa(group)}}); err != nil {
 			return nil, err
 		}
 		did = append(did, "added an accept rule for "+host)
@@ -213,8 +250,12 @@ func (m *Module) approveRequest(c *dash.Ctx) error {
 	if err != nil {
 		return err
 	}
-	host, err := normalizeDomain(form.Get("site"))
-	if err != nil {
+	var host string
+	if b.OnYouTube() {
+		if !validOption(b.choices(), form.Get("what")) {
+			form.Fail("what", "Choose what to unblock")
+		}
+	} else if host, err = normalizeDomain(form.Get("site")); err != nil {
 		form.Fail("site", err.Error())
 	} else if !covers(host, b.Host) {
 		form.Fail("site", "This must be "+b.Host+" or a website it is part of")
@@ -237,6 +278,10 @@ func (m *Module) approveRequest(c *dash.Ctx) error {
 	}
 	group, _ := strconv.Atoi(form.Get("group"))
 
+	if b.OnYouTube() {
+		return m.approveYouTube(c, b, form.Get("what") == "channel", group, name)
+	}
+
 	var did []string
 	details := map[string]any{"request": b.ID, "person": b.Person, "group": name}
 	err = c.Change("approved unblock request", host, details, func(tx *sql.Tx) error {
@@ -251,7 +296,8 @@ func (m *Module) approveRequest(c *dash.Ctx) error {
 		// because it was blocked, but not because of words on it.
 		_, err := tx.ExecContext(c.Context(), `
 UPDATE filter.unblock_requests SET status = 'approved', decided_by = $1, decided_at = now()
-WHERE status = 'pending' AND group_id = $2 AND (host = $3 OR host = 'www.' || $3) AND (COALESCE(reason, '') NOT LIKE 'keyword%' OR $4)`,
+WHERE status = 'pending' AND group_id = $2 AND (host = $3 OR host = 'www.' || $3) AND (COALESCE(reason, '') NOT LIKE 'keyword%' OR $4)
+  AND COALESCE(reason, '') NOT LIKE 'YouTube %'`,
 			c.Admin.Email, group, host, b.ByWord())
 		return err
 	})
@@ -262,6 +308,56 @@ WHERE status = 'pending' AND group_id = $2 AND (host = $3 OR host = 'www.' || $3
 		return c.Done("/unblock", "Approved. No rule had to change: "+host+" is no longer blocked for "+name+".")
 	}
 	return c.Done("/unblock", "Approved for "+name+": "+strings.Join(did, ", and ")+"."+applies)
+}
+
+// choices lists what can be unblocked on YouTube.
+func (b blockedPage) choices() []dash.Option {
+	video := dash.Option{Value: "video", Label: "Only this video"}
+	channel := dash.Option{Value: "channel", Label: "Everything from " + cmp.Or(b.Channel, "this channel")}
+	switch {
+	case b.IsChannel():
+		channel.Value = "video" // what was asked for; there is nothing to choose
+		return []dash.Option{channel}
+	case b.ChannelID == "" || b.ByShorts(): // a rule for a channel doesn't let Shorts through
+		return []dash.Option{video}
+	}
+	return []dash.Option{video, channel}
+}
+
+func (m *Module) approveYouTube(c *dash.Ctx, b blockedPage, wholeChannel bool, group int, groupName string) error {
+	what, channel := cmp.Or(b.Title, b.YouTubeID), ""
+	if b.IsChannel() {
+		wholeChannel, b.ChannelID, b.Channel = true, b.YouTubeID, b.Title
+	}
+	if wholeChannel {
+		what, channel = cmp.Or(b.Channel, b.ChannelID), b.ChannelID
+	}
+	var did []string
+	details := map[string]any{"request": b.ID, "person": b.Person, "group": groupName, "youtube_id": b.YouTubeID}
+	err := c.Change("approved unblock request", what, details, func(tx *sql.Tx) (err error) {
+		if err := decideRequest(c, tx, b, "approved"); err != nil {
+			return err
+		}
+		if did, err = allowYouTube(c.Context(), tx, b, wholeChannel, group); err != nil {
+			return err
+		}
+		details["changes"] = did
+		// The same answer goes for others in the group who asked for this.
+		_, err = tx.ExecContext(c.Context(), `
+UPDATE filter.unblock_requests u SET status = 'approved', decided_by = $1, decided_at = now()
+WHERE u.status = 'pending' AND u.group_id = $2
+  AND (u.youtube_id = $3 OR u.youtube_id = $4 OR EXISTS (SELECT 1 FROM filter.youtube_items y WHERE y.id = u.youtube_id AND y.channel_id = $4)
+       AND u.reason NOT LIKE 'YouTube Shorts%' AND u.reason NOT LIKE 'YouTube video rule%')
+  AND (u.reason LIKE 'YouTube %' OR u.reason LIKE 'keyword%')`, c.Admin.Email, group, b.YouTubeID, channel)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	if len(did) == 0 {
+		return c.Done("/unblock", "Approved. No rule had to change: "+what+" is no longer blocked for "+groupName+".")
+	}
+	return c.Done("/unblock", "Approved for "+groupName+": "+strings.Join(did, ", and ")+"."+applies)
 }
 
 // covers reports whether a rule for domain applies to host.
@@ -279,25 +375,25 @@ func (m *Module) refuseRequest(c *dash.Ctx) error {
 	if err != nil {
 		return err
 	}
-	err = c.Change("refused unblock request", b.Host, map[string]any{"request": b.ID, "person": b.Person}, func(tx *sql.Tx) error {
+	err = c.Change("refused unblock request", b.Name(), map[string]any{"request": b.ID, "person": b.Person}, func(tx *sql.Tx) error {
 		return decideRequest(c, tx, b, "refused")
 	})
 	if err != nil {
 		return err
 	}
-	return c.Done("/unblock", "Refused. "+b.Host+" stays blocked.")
+	return c.Done("/unblock", "Refused. "+b.Name()+" stays blocked.")
 }
 
 // decideRequest records an answer. A page that nobody asked about, or that was
 // refused before, can still be approved.
 func decideRequest(c *dash.Ctx, tx *sql.Tx, b blockedPage, status string) error {
 	return affected(tx.ExecContext(c.Context(), `
-INSERT INTO filter.unblock_requests AS u (request_id, blocked_at, client_ip, user_name, group_id, host, url, reason, status, decided_by, decided_at)
-SELECT $1::text, $2::timestamptz, NULLIF($3, '')::inet, NULLIF($4, ''), $5::int, $6::text, NULLIF($7, ''), NULLIF($8, ''), $9::text, $10::text, now()
+INSERT INTO filter.unblock_requests AS u (request_id, blocked_at, client_ip, user_name, group_id, host, url, reason, status, decided_by, decided_at, youtube_id)
+SELECT $1::text, $2::timestamptz, NULLIF($3, '')::inet, NULLIF($4, ''), $5::int, $6::text, NULLIF($7, ''), NULLIF($8, ''), $9::text, $10::text, now(), NULLIF($12, '')
 WHERE $9 = 'approved' OR $11 = 'pending'
 ON CONFLICT (request_id) DO UPDATE SET status = EXCLUDED.status, decided_by = EXCLUDED.decided_by, decided_at = EXCLUDED.decided_at
 WHERE u.status = 'pending' OR u.status = 'refused' AND EXCLUDED.status = 'approved'`,
-		b.ID, b.BlockedAt, b.IP, b.Person, b.GroupID, b.Host, b.URL, b.Reason, status, c.Admin.Email, b.Status))
+		b.ID, b.BlockedAt, b.IP, b.Person, b.GroupID, b.Host, b.URL, b.Reason, status, c.Admin.Email, b.Status, b.YouTubeID))
 }
 
 // rulesCovering returns a group's website rules that match host.

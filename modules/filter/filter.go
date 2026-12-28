@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/http"
 	"strconv"
 	"time"
 
@@ -27,10 +28,15 @@ const defaultGroup = 1
 const applies = " The filter applies changes within about 30 seconds."
 
 // Module implements dash.Module.
-type Module struct{ db *sql.DB }
+type Module struct {
+	db     *sql.DB
+	finder youTubeFinder
+}
 
 // New returns the module.
-func New(db *sql.DB) *Module { return &Module{db: db} }
+func New(db *sql.DB) *Module {
+	return &Module{db: db, finder: youTubeFinder{site: "https://www.youtube.com", client: http.DefaultClient}}
+}
 
 func (m *Module) ID() string          { return "filter" }
 func (m *Module) Name() string        { return "Filter" }
@@ -39,7 +45,7 @@ func (m *Module) Description() string { return "Website rules, groups and browsi
 func (m *Module) Permissions() []dash.Permission {
 	return []dash.Permission{
 		{ID: "logs", Label: "Search browsing history", Hint: "Every search is recorded in the audit log."},
-		{ID: "rules", Label: "Manage rules and unblock requests"},
+		{ID: "rules", Label: "Manage rules, YouTube and unblock requests"},
 		{ID: "groups", Label: "Manage groups, networks and people"},
 		{ID: "settings", Label: "Manage settings", Hint: "Includes how long browsing history is kept."},
 	}
@@ -50,6 +56,7 @@ func (m *Module) Nav() []dash.NavItem {
 		{Path: "/", Label: "Overview", Permission: dash.Any},
 		{Path: "/logs", Label: "Browsing history", Permission: "logs"},
 		{Path: "/rules", Label: "Rules", Permission: "rules"},
+		{Path: "/youtube", Label: "YouTube", Permission: "rules"},
 		{Path: "/unblock", Label: "Unblock requests", Permission: "rules"},
 		{Path: "/check", Label: "Check a website", Permission: "rules"},
 		{Path: "/groups", Label: "Groups", Permission: "groups"},
@@ -69,7 +76,7 @@ func (m *Module) Templates() fs.FS {
 
 // schemaVersion is the oldest version of the filter's tables these pages work
 // with: the number of its newest migration they rely on.
-const schemaVersion = 4
+const schemaVersion = 5
 
 func (m *Module) Check(ctx context.Context) error {
 	var exists bool
@@ -102,6 +109,11 @@ func (m *Module) Routes(r *dash.Router) {
 	r.Handle("POST /rules/{id}/delete", "rules", m.deleteRule)
 	r.Handle("POST /rules/{id}/times", "rules", m.addTime)
 	r.Handle("POST /rules/{id}/times/delete", "rules", m.deleteTime)
+
+	r.Handle("GET /youtube", "rules", m.youTube)
+	r.Handle("POST /youtube", "rules", m.saveYouTube)
+	r.Handle("POST /youtube/add", "rules", m.addYouTube)
+	r.Handle("POST /youtube/categories", "rules", m.addYouTubeCategories)
 
 	r.Handle("GET /check", "rules", m.check)
 

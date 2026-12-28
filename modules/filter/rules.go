@@ -1,6 +1,7 @@
 package filter
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -95,13 +96,14 @@ func describeDays(mask int) string {
 type ruleRow struct {
 	ID                    int
 	Type, Pattern, Action string
+	Label                 string   // a readable name for a pattern that is an ID
 	Groups                []string // names
 	GroupIDs              []string
 	Periods               []period
 }
 
 const ruleColumns = `
-SELECT r.id, r.type, r.pattern, r.action,
+SELECT r.id, r.type, r.pattern, r.action, COALESCE(r.label, ''),
        ARRAY(SELECT g.name FROM filter.rule_groups rg JOIN filter.groups g ON g.id = rg.group_id WHERE rg.rule_id = r.id ORDER BY g.id),
        ARRAY(SELECT rg.group_id::text FROM filter.rule_groups rg WHERE rg.rule_id = r.id ORDER BY rg.group_id),
        COALESCE((SELECT json_agg(json_build_object('Start', s.start_time::text, 'End', s.end_time::text, 'Days', s.days_mask) ORDER BY s.days_mask, s.start_time)
@@ -113,7 +115,7 @@ func scanRule(scan func(...any) error) (ruleRow, error) {
 		r       ruleRow
 		periods []byte
 	)
-	if err := scan(&r.ID, &r.Type, &r.Pattern, &r.Action, pq.Array(&r.Groups), pq.Array(&r.GroupIDs), &periods); err != nil {
+	if err := scan(&r.ID, &r.Type, &r.Pattern, &r.Action, &r.Label, pq.Array(&r.Groups), pq.Array(&r.GroupIDs), &periods); err != nil {
 		return r, err
 	}
 	return r, json.Unmarshal(periods, &r.Periods)
@@ -141,9 +143,9 @@ func (m *Module) rules(c *dash.Ctx) error {
 		action = ""
 	}
 	rules, err := m.queryRules(c.Context(), `
-WHERE r.pattern ILIKE $1 AND ($2 = '' OR EXISTS (SELECT 1 FROM filter.rule_groups rg WHERE rg.rule_id = r.id AND rg.group_id::text = $2))
+WHERE (r.pattern ILIKE $1 OR r.label ILIKE $1) AND ($2 = '' OR EXISTS (SELECT 1 FROM filter.rule_groups rg WHERE rg.rule_id = r.id AND rg.group_id::text = $2))
   AND ($5 = '' OR r.action = $5)
-ORDER BY lower(r.pattern), r.id LIMIT $3 OFFSET $4`,
+ORDER BY lower(COALESCE(r.label, r.pattern)), r.id LIMIT $3 OFFSET $4`,
 		"%"+escapeLike(form.Get("search"))+"%", group, rulePageSize+1, (page-1)*rulePageSize, action)
 	if err != nil {
 		return err
@@ -170,12 +172,15 @@ func (m *Module) showRule(c *dash.Ctx, form *dash.Form, rule *ruleRow) error {
 	if err != nil {
 		return err
 	}
-	title := "Add a rule"
+	title, actions := "Add a rule", actionOptions
 	if rule != nil {
-		title = rule.Pattern
+		title = rule.Name()
+		if rule.YouTube() {
+			actions = youTubeActions
+		}
 	}
 	return c.RenderForm("rule", title, form, map[string]any{
-		"Rule": rule, "Groups": groups, "Types": typeOptions, "Actions": actionOptions, "When": whenOptions, "Days": dayOptions(),
+		"Rule": rule, "Groups": groups, "Types": typeOptions, "Actions": actions, "When": whenOptions, "Days": dayOptions(),
 	})
 }
 
@@ -194,15 +199,26 @@ func ruleForm(r ruleRow) *dash.Form {
 }
 
 // readRule validates the details of a rule.
-func (m *Module) readRule(ctx context.Context, form *dash.Form) (kind, pattern, action string, groups []string, err error) {
+// existing is the rule being changed, if any: what a YouTube rule is about
+// can't be changed.
+func (m *Module) readRule(ctx context.Context, form *dash.Form, existing *ruleRow) (kind, pattern, action string, groups []string, err error) {
 	kind, action, pattern = form.Get("type"), form.Get("action"), form.Get("pattern")
-	if !validOption(typeOptions, kind) {
-		form.Fail("type", "Choose a website or a word or phrase")
-	}
-	if !validOption(actionOptions, action) {
-		form.Fail("action", "Choose block, accept or accept with sign in")
+	youTube := existing != nil && existing.YouTube()
+	if youTube {
+		kind, pattern = existing.Type, existing.Pattern
+		if !validOption(youTubeActions, action) {
+			form.Fail("action", "Choose block or allow")
+		}
+	} else {
+		if !validOption(typeOptions, kind) {
+			form.Fail("type", "Choose a website or a word or phrase")
+		}
+		if !validOption(actionOptions, action) {
+			form.Fail("action", "Choose block, accept or accept with sign in")
+		}
 	}
 	switch {
+	case youTube:
 	case pattern == "":
 		form.Fail("pattern", "Enter a website, word or phrase")
 	case kind == "domain":
@@ -308,7 +324,7 @@ func (m *Module) createRule(c *dash.Ctx) error {
 	if err != nil {
 		return err
 	}
-	kind, pattern, action, groups, err := m.readRule(c.Context(), form)
+	kind, pattern, action, groups, err := m.readRule(c.Context(), form, nil)
 	if err != nil {
 		return err
 	}
@@ -357,7 +373,7 @@ func (m *Module) saveRule(c *dash.Ctx) error {
 	if err != nil {
 		return err
 	}
-	kind, pattern, action, groups, err := m.readRule(c.Context(), form)
+	kind, pattern, action, groups, err := m.readRule(c.Context(), form, &rule)
 	if err != nil {
 		return err
 	}
@@ -368,7 +384,7 @@ func (m *Module) saveRule(c *dash.Ctx) error {
 		"before": map[string]any{"type": rule.Type, "pattern": rule.Pattern, "action": rule.Action, "groups": rule.GroupIDs},
 		"after":  map[string]any{"type": kind, "pattern": pattern, "action": action, "groups": groups},
 	}
-	err = c.Change("changed rule", pattern, details, func(tx *sql.Tx) error {
+	err = c.Change("changed rule", cmp.Or(rule.Label, pattern), details, func(tx *sql.Tx) error {
 		if err := affected(tx.ExecContext(c.Context(), `UPDATE filter.rules SET type = $2, pattern = $3, action = $4 WHERE id = $1`, rule.ID, kind, pattern, action)); err != nil {
 			return err
 		}
@@ -377,7 +393,8 @@ func (m *Module) saveRule(c *dash.Ctx) error {
 	if err != nil {
 		return err
 	}
-	return c.Done("/rules", "Rule saved for "+pattern+"."+applies)
+	rule.Pattern = pattern
+	return c.Done("/rules", "Rule saved for "+rule.Name()+"."+applies)
 }
 
 func (m *Module) confirmDeleteRule(c *dash.Ctx) error {
@@ -394,13 +411,13 @@ func (m *Module) deleteRule(c *dash.Ctx) error {
 		return err
 	}
 	details := map[string]any{"type": rule.Type, "action": rule.Action, "groups": rule.Groups}
-	err = c.Change("deleted rule", rule.Pattern, details, func(tx *sql.Tx) error {
+	err = c.Change("deleted rule", rule.Name(), details, func(tx *sql.Tx) error {
 		return affected(tx.ExecContext(c.Context(), `DELETE FROM filter.rules WHERE id = $1`, rule.ID))
 	})
 	if err != nil {
 		return err
 	}
-	return c.Done("/rules", "Rule deleted for "+rule.Pattern+"."+applies)
+	return c.Done("/rules", "Rule deleted for "+rule.Name()+"."+applies)
 }
 
 func (m *Module) addTime(c *dash.Ctx) error {
@@ -421,7 +438,7 @@ func (m *Module) addTime(c *dash.Ctx) error {
 		form.Errors = submitted.Errors
 		return m.showRule(c, form, &rule)
 	}
-	err = c.Change("added time to rule", rule.Pattern, map[string]any{"when": when.String()}, func(tx *sql.Tx) error {
+	err = c.Change("added time to rule", rule.Name(), map[string]any{"when": when.String()}, func(tx *sql.Tx) error {
 		return insertPeriod(c.Context(), tx, rule.ID, when)
 	})
 	if err != nil {
@@ -443,7 +460,7 @@ func (m *Module) deleteTime(c *dash.Ctx) error {
 		if p.Start != form.Get("start") || p.End != form.Get("end") || strconv.Itoa(p.Days) != form.Get("days") {
 			continue
 		}
-		err := c.Change("removed time from rule", rule.Pattern, map[string]any{"when": p.String()}, func(tx *sql.Tx) error {
+		err := c.Change("removed time from rule", rule.Name(), map[string]any{"when": p.String()}, func(tx *sql.Tx) error {
 			return affected(tx.ExecContext(c.Context(), `DELETE FROM filter.rule_schedules WHERE rule_id = $1 AND start_time = $2 AND end_time = $3 AND days_mask = $4`, rule.ID, p.Start, p.End, p.Days))
 		})
 		if err != nil {

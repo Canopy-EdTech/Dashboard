@@ -5,10 +5,11 @@
 {{end}}
 {{define "content"}}
 <a href="/filter/rules" class="govuk-back-link">Back to rules</a>
-<h1 class="govuk-heading-l canopy-url">{{with .Data.Rule}}{{.Pattern}}{{else}}Add a rule{{end}}</h1>
+<h1 class="govuk-heading-l canopy-url">{{with .Data.Rule}}{{.Name}}{{else}}Add a rule{{end}}</h1>
 <form method="post"{{with .Data.Rule}} action="/filter/rules/{{.ID}}"{{end}} novalidate>
-  {{template "choices" options (field . "radios" "type" "What is the rule for?" "") .Data.Types}}
-  {{template "input" field . "text" "pattern" "Website, word or phrase" "For example, example.com. You can paste a full address."}}
+  {{if and .Data.Rule .Data.Rule.YouTube}}<p class="govuk-body">{{.Data.Rule.Kind}}{{with .Data.Rule.Address}}: <a class="govuk-link canopy-url" href="{{.}}" rel="noreferrer">{{.}}</a>{{end}}</p>
+  {{else}}{{template "choices" options (field . "radios" "type" "What is the rule for?" "") .Data.Types}}
+  {{template "input" field . "text" "pattern" "Website, word or phrase" "For example, example.com. You can paste a full address."}}{{end}}
   {{template "choices" options (field . "radios" "action" "What should happen?" "") .Data.Actions}}
   {{template "choices" options (field . "checkboxes" "groups" "Who does it apply to?" "") .Data.Groups}}
   {{if not .Data.Rule}}

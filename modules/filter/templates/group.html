@@ -15,9 +15,8 @@
   <div class="govuk-checkboxes__item">
     <input class="govuk-checkboxes__input" id="safe_search" name="safe_search" type="checkbox" value="yes"{{if .Form.Has "safe_search" "yes"}} checked{{end}} aria-describedby="safe-search-hint">
     <label class="govuk-label govuk-checkboxes__label" for="safe_search">Force SafeSearch</label>
-    <div class="govuk-hint govuk-checkboxes__hint" id="safe-search-hint">On Google, Bing and DuckDuckGo. Block other search engines with rules.</div>
+    <div class="govuk-hint govuk-checkboxes__hint" id="safe-search-hint">On Google, Bing and DuckDuckGo, unless an accept rule covers them. Block other search engines with rules.</div>
   </div></div></div>
-  {{template "choices" options (field . "radios" "youtube_mode" "YouTube Restricted Mode" "YouTube decides what is hidden. This and SafeSearch don't work on sites with an accept rule.") $g.YouTubeOptions}}
   <button type="submit" class="govuk-button" data-module="govuk-button">Save</button>
 </form>
 <h2 class="govuk-heading-m">Networks</h2>
@@ -29,11 +28,11 @@
   <button type="submit" class="govuk-button govuk-button--secondary" data-module="govuk-button">Add network</button>
 </form>
 {{if $g.ShowRules}}<h2 class="govuk-heading-m" id="rules">Rules</h2>
-<p class="govuk-body"><a class="govuk-link" href="/filter/rules/new?group={{$g.ID}}">Add a rule for this group</a> or <a class="govuk-link" href="/filter/check?group={{$g.ID}}">check a website</a></p>
+<p class="govuk-body"><a class="govuk-link" href="/filter/rules/new?group={{$g.ID}}">Add a rule for this group</a> or <a class="govuk-link" href="/filter/check?group={{$g.ID}}">check a website</a>. Restricted Mode, Shorts and channels are on the <a class="govuk-link" href="/filter/youtube?group={{$g.ID}}">YouTube</a> page.</p>
 {{range $list := $g.RuleLists}}<table class="govuk-table">
   <caption class="govuk-table__caption govuk-table__caption--s">{{if eq .Action "block"}}Blocked{{else if eq .Action "accept"}}Accepted{{else}}Accepted with sign in{{end}} ({{.Total}})</caption>
-  <thead class="govuk-table__head"><tr class="govuk-table__row"><th scope="col" class="govuk-table__header">Website or phrase</th><th scope="col" class="govuk-table__header">When</th></tr></thead>
-  <tbody class="govuk-table__body">{{range .Rules}}<tr class="govuk-table__row"><td class="govuk-table__cell canopy-url"><a class="govuk-link" href="/filter/rules/{{.ID}}">{{.Pattern}}</a>{{if eq .Type "keyword"}} <span class="govuk-hint govuk-!-font-size-16">phrase</span>{{end}}</td><td class="govuk-table__cell">{{template "periods" .Periods}}</td></tr>{{end}}</tbody>
+  <thead class="govuk-table__head"><tr class="govuk-table__row"><th scope="col" class="govuk-table__header">Rule for</th><th scope="col" class="govuk-table__header">When</th></tr></thead>
+  <tbody class="govuk-table__body">{{range .Rules}}<tr class="govuk-table__row"><td class="govuk-table__cell canopy-url"><a class="govuk-link" href="/filter/rules/{{.ID}}">{{.Name}}</a>{{with .Kind}} <span class="govuk-hint govuk-!-font-size-16">{{.}}</span>{{end}}</td><td class="govuk-table__cell">{{template "periods" .Periods}}</td></tr>{{end}}</tbody>
 </table>
 {{if gt .Total (len .Rules)}}<p class="govuk-body"><a class="govuk-link" href="/filter/rules?group={{$g.ID}}&amp;action={{.Action}}">See all {{.Total}}</a></p>{{end}}
 {{else}}<p class="govuk-body">No rules apply to this group, so nothing is blocked for it.</p>{{end}}{{end}}

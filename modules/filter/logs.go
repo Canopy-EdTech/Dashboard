@@ -22,6 +22,7 @@ type logEntry struct {
 	At                      time.Time
 	Kind, Person, IP, Group string
 	Host, URL, Reason       string
+	Title, Channel          string // on YouTube
 }
 
 // logs searches browsing history. Nothing is shown until a search is made, and
@@ -93,8 +94,8 @@ func (m *Module) logs(c *dash.Ctx) error {
 	}
 	rows, err := m.db.QueryContext(c.Context(), `
 SELECT l.id, l.logged_at, l.kind, COALESCE(l.user_name, ''), COALESCE(host(l.client_ip), ''), COALESCE(g.name, 'Deleted group'),
-       l.host, COALESCE(l.url, ''), COALESCE(l.reason, '')
-FROM filter.access_log l LEFT JOIN filter.groups g ON g.id = l.group_id
+       l.host, COALESCE(l.url, ''), COALESCE(l.reason, ''), COALESCE(y.title, ''), COALESCE(y.channel_name, '')
+FROM filter.access_log l LEFT JOIN filter.groups g ON g.id = l.group_id LEFT JOIN filter.youtube_items y ON y.id = l.youtube_id
 WHERE l.logged_at >= $1 AND l.logged_at < $2`+where.String()+`
 ORDER BY l.logged_at DESC, l.id DESC LIMIT `+strconv.Itoa(logPageSize+1), args...)
 	if err != nil {
@@ -103,7 +104,7 @@ ORDER BY l.logged_at DESC, l.id DESC LIMIT `+strconv.Itoa(logPageSize+1), args..
 	defer rows.Close()
 	for rows.Next() {
 		var e logEntry
-		if err := rows.Scan(&e.ID, &e.At, &e.Kind, &e.Person, &e.IP, &e.Group, &e.Host, &e.URL, &e.Reason); err != nil {
+		if err := rows.Scan(&e.ID, &e.At, &e.Kind, &e.Person, &e.IP, &e.Group, &e.Host, &e.URL, &e.Reason, &e.Title, &e.Channel); err != nil {
 			return err
 		}
 		data.Entries = append(data.Entries, e)

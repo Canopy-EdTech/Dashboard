@@ -13,15 +13,6 @@ import (
 
 const peoplePageSize = 100
 
-var youTubeOptions = []dash.Option{
-	{Value: "off", Label: "Off"},
-	{Value: "moderate", Label: "Moderate", Hint: "Hides videos YouTube considers unsuitable"},
-	{Value: "strict", Label: "Strict", Hint: "Hides much more, including many harmless videos"},
-}
-
-// YouTubeOptions lists the choices for the group page.
-func (groupRow) YouTubeOptions() []dash.Option { return youTubeOptions }
-
 type groupRow struct {
 	ID                   int
 	Name                 string
@@ -113,7 +104,7 @@ func (m *Module) group(c *dash.Ctx) (groupRow, error) {
 }
 
 func groupForm(g groupRow) *dash.Form {
-	form := dash.NewForm("name", g.Name, "youtube_mode", g.YouTube)
+	form := dash.NewForm("name", g.Name)
 	if g.SafeSearch {
 		form.Values.Set("safe_search", "yes")
 	}
@@ -141,22 +132,19 @@ func (m *Module) saveGroup(c *dash.Ctx) error {
 		return err
 	}
 	name, require := form.Get("name"), form.Get("require_sign_in") == "yes"
-	safeSearch, youTube := form.Get("safe_search") == "yes", form.Get("youtube_mode")
+	safeSearch := form.Get("safe_search") == "yes"
 	if name == "" {
 		form.Fail("name", "Enter a name for the group")
-	}
-	if !validOption(youTubeOptions, youTube) {
-		form.Fail("youtube_mode", "Choose how YouTube is restricted")
 	}
 	if !form.Valid() {
 		return c.RenderForm("group", g.Name, form, g)
 	}
 	details := map[string]any{
-		"before": map[string]any{"name": g.Name, "require_sign_in": g.RequireSignIn, "safe_search": g.SafeSearch, "youtube": g.YouTube},
-		"after":  map[string]any{"name": name, "require_sign_in": require, "safe_search": safeSearch, "youtube": youTube},
+		"before": map[string]any{"name": g.Name, "require_sign_in": g.RequireSignIn, "safe_search": g.SafeSearch},
+		"after":  map[string]any{"name": name, "require_sign_in": require, "safe_search": safeSearch},
 	}
 	err = c.Change("changed group", name, details, func(tx *sql.Tx) error {
-		return affected(tx.ExecContext(c.Context(), `UPDATE filter.groups SET name = $2, require_sign_in = $3, safe_search = $4, youtube_mode = $5 WHERE id = $1`, g.ID, name, require, safeSearch, youTube))
+		return affected(tx.ExecContext(c.Context(), `UPDATE filter.groups SET name = $2, require_sign_in = $3, safe_search = $4 WHERE id = $1`, g.ID, name, require, safeSearch))
 	})
 	if isCode(err, uniqueViolation) {
 		form.Fail("name", "There is already a group with this name")

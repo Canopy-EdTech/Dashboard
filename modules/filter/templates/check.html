@@ -18,6 +18,7 @@
 {{if eq .Outcome "login"}}<p class="govuk-body">This is your login page. The filter never blocks it, so that people can sign in.</p>{{end}}
 {{if eq .Outcome "inspect"}}<p class="govuk-body">No rule for this website applies.{{if .Keywords}} Pages on it are still blocked if they contain a blocked word or phrase. Number in force for this group: {{.Keywords}}.{{else}} This group has no blocked words or phrases at this time either.{{end}}</p>{{end}}
 {{if and .SignInFirst (or (eq .Outcome "block") (eq .Outcome "inspect"))}}<div class="govuk-inset-text">This group requires people to sign in first. Once they do, their own group's rules apply, which may be different.</div>{{end}}
+{{if .YouTube}}<div class="govuk-inset-text">This group also has settings or rules for what can be watched on YouTube. See the <a class="govuk-link" href="/filter/youtube?group={{.GroupID}}">YouTube</a> page.</div>{{end}}
 <dl class="govuk-summary-list">
   <div class="govuk-summary-list__row"><dt class="govuk-summary-list__key">Group</dt><dd class="govuk-summary-list__value">{{.Group}}{{with .GroupReason}}, because {{.}}{{end}}</dd></div>
   <div class="govuk-summary-list__row"><dt class="govuk-summary-list__key">When</dt><dd class="govuk-summary-list__value">{{.When.Format "Monday 2 January 2006, 15:04"}}</dd></div>

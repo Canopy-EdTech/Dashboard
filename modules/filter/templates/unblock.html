@@ -7,17 +7,17 @@
 </form>
 <h2 class="govuk-heading-m">Waiting for an answer</h2>
 {{if .Data.Pending}}<div class="canopy-scroll"><table class="govuk-table">
-  <thead class="govuk-table__head"><tr class="govuk-table__row"><th scope="col" class="govuk-table__header">Website</th><th scope="col" class="govuk-table__header">Who</th><th scope="col" class="govuk-table__header">Why it was blocked</th><th scope="col" class="govuk-table__header">Asked</th></tr></thead>
+  <thead class="govuk-table__head"><tr class="govuk-table__row"><th scope="col" class="govuk-table__header">Page</th><th scope="col" class="govuk-table__header">Who</th><th scope="col" class="govuk-table__header">Why it was blocked</th><th scope="col" class="govuk-table__header">Asked</th></tr></thead>
   <tbody class="govuk-table__body">{{range .Data.Pending}}<tr class="govuk-table__row">
-    <td class="govuk-table__cell canopy-url"><a class="govuk-link" href="/filter/unblock/{{.ID}}">{{.Host}}</a></td>
+    <td class="govuk-table__cell canopy-url"><a class="govuk-link" href="/filter/unblock/{{.ID}}">{{.Name}}</a>{{if .YouTubeID}}<br><span class="govuk-hint govuk-!-font-size-16">YouTube {{if .IsChannel}}channel{{else}}video{{with .Channel}} by {{.}}{{end}}{{with .Category}}, {{.}}{{end}}{{end}}</span>{{end}}</td>
     <td class="govuk-table__cell canopy-url">{{template "who" .}}</td><td class="govuk-table__cell canopy-url">{{.Reason}}</td><td class="govuk-table__cell">{{time .RequestedAt}}</td>
   </tr>{{end}}</tbody>
 </table></div>{{else}}<p class="govuk-body">No requests are waiting.</p>{{end}}
 {{if .Data.Answered}}<h2 class="govuk-heading-m">Answered recently</h2>
 <div class="canopy-scroll"><table class="govuk-table">
-  <thead class="govuk-table__head"><tr class="govuk-table__row"><th scope="col" class="govuk-table__header">Website</th><th scope="col" class="govuk-table__header">Who</th><th scope="col" class="govuk-table__header">Answer</th></tr></thead>
+  <thead class="govuk-table__head"><tr class="govuk-table__row"><th scope="col" class="govuk-table__header">Page</th><th scope="col" class="govuk-table__header">Who</th><th scope="col" class="govuk-table__header">Answer</th></tr></thead>
   <tbody class="govuk-table__body">{{range .Data.Answered}}<tr class="govuk-table__row">
-    <td class="govuk-table__cell canopy-url"><a class="govuk-link" href="/filter/unblock/{{.ID}}">{{.Host}}</a></td><td class="govuk-table__cell canopy-url">{{template "who" .}}</td>
+    <td class="govuk-table__cell canopy-url"><a class="govuk-link" href="/filter/unblock/{{.ID}}">{{.Name}}</a>{{if .YouTubeID}}<br><span class="govuk-hint govuk-!-font-size-16">YouTube {{if .IsChannel}}channel{{else}}video{{with .Channel}} by {{.}}{{end}}{{with .Category}}, {{.}}{{end}}{{end}}</span>{{end}}</td><td class="govuk-table__cell canopy-url">{{template "who" .}}</td>
     <td class="govuk-table__cell canopy-url">{{if eq .Status "approved"}}<strong class="govuk-tag govuk-tag--green">Approved</strong>{{else}}<strong class="govuk-tag govuk-tag--red">Refused</strong>{{end}}<br><span class="govuk-hint govuk-!-font-size-16">{{.DecidedBy}}, {{time .DecidedAt}}</span></td>
   </tr>{{end}}</tbody>
 </table></div>{{end}}

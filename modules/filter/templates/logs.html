@@ -23,6 +23,7 @@
     <td class="govuk-table__cell canopy-url">
       {{if eq .Kind "block"}}<strong class="govuk-tag govuk-tag--red">Blocked</strong>{{else if eq .Kind "prefetch"}}<strong class="govuk-tag govuk-tag--grey">Loaded in advance</strong>{{else if eq .Kind "tunnel"}}<strong class="govuk-tag govuk-tag--green">Accepted site</strong>{{end}}
       {{if .URL}}{{.URL}}{{else}}{{.Host}}{{end}}
+      {{if .Title}}<br>{{.Title}}{{with .Channel}}, by {{.}}{{end}}{{end}}
       {{with .Reason}}<br><span class="govuk-hint govuk-!-font-size-16">{{.}}</span>{{end}}
     </td>
   </tr>{{end}}</tbody>

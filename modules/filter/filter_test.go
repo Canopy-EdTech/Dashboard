@@ -24,11 +24,13 @@ var (
 	loginGroups string
 	//go:embed testdata/filter_004.sql
 	unblockRequests string
+	//go:embed testdata/filter_005.sql
+	youTube string
 )
 
 // schema sets up the filter's tables as the filter does.
 var schema = `BEGIN; CREATE SCHEMA filter; SET LOCAL search_path TO filter;
-CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY); INSERT INTO schema_migrations VALUES (1), (2), (3), (4);` + baseline + acceptSignIn + loginGroups + unblockRequests + `COMMIT;`
+CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY); INSERT INTO schema_migrations VALUES (1), (2), (3), (4), (5);` + baseline + acceptSignIn + loginGroups + unblockRequests + youTube + `COMMIT;`
 
 var form = dashtest.Form
 
@@ -131,12 +133,11 @@ func TestGroupsAndPeople(t *testing.T) {
 	s.Want(t, staff+"/networks", form("network", "::ffff:10.0.0.0/104"), 422, "as IPv4")
 	s.Want(t, staff+"/networks", form("network", "10.20.5.1/16"), 303)
 	s.Want(t, "/filter/groups/1/networks", form("network", "10.20.0.0/16"), 422, "already belongs to Staff")
-	s.Want(t, staff, form("name", "All staff", "require_sign_in", "yes", "youtube_mode", "other"), 422, "Choose how YouTube")
-	s.Want(t, staff, form("name", "All staff", "require_sign_in", "yes", "safe_search", "yes", "youtube_mode", "strict"), 303)
-	if got := one(t, db, `SELECT safe_search||' '||youtube_mode FROM filter.groups WHERE id = `+id); got != "true strict" {
+	s.Want(t, staff, form("name", "All staff", "require_sign_in", "yes", "safe_search", "yes"), 303)
+	if got := one(t, db, `SELECT safe_search FROM filter.groups WHERE id = `+id); got != "true" {
 		t.Errorf("safety settings = %q", got)
 	}
-	s.Want(t, "/filter/groups", nil, 200, "Strict", "Unrestricted")
+	s.Want(t, "/filter/groups", nil, 200, "All staff")
 	s.Want(t, staff, nil, 200, "10.20.0.0/16", "All staff", "canopy-signin has not been started")
 	if _, err := db.Exec(`INSERT INTO signin.settings (login_url) VALUES ('https://signin.example/login')`); err != nil {
 		t.Fatal(err)

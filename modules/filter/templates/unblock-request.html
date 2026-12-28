@@ -2,7 +2,7 @@
 {{define "content"}}
 {{$b := .Data.Block}}
 <a href="/filter/unblock" class="govuk-back-link">Back to unblock requests</a>
-<h1 class="govuk-heading-l canopy-url">{{$b.Host}}</h1>
+<h1 class="govuk-heading-l canopy-url">{{$b.Name}}</h1>
 {{if eq $b.Status "approved"}}<div class="govuk-inset-text">Approved by {{$b.DecidedBy}} on {{time $b.DecidedAt}}.</div>
 {{else if eq $b.Status "refused"}}<div class="govuk-inset-text">Refused by {{$b.DecidedBy}} on {{time $b.DecidedAt}}. You can still approve it.</div>
 {{else if not $b.Status}}<div class="govuk-inset-text">Nobody has asked to unblock this page. You found it by its request ID, and that is recorded in the audit log.</div>{{end}}
@@ -10,22 +10,33 @@
   {{template "row" dict "Key" "Who" "Value" (or $b.Person "Not signed in")}}
   {{template "row" dict "Key" "Device" "Value" $b.IP}}
   {{template "row" dict "Key" "Group" "Value" $b.Group}}
+  {{if $b.YouTubeID}}{{with $b.Title}}{{template "row" dict "Key" (or (and $b.IsChannel "Channel") "Video") "Value" .}}{{end}}
+  {{if not $b.IsChannel}}{{with $b.Channel}}{{template "row" dict "Key" "Channel" "Value" .}}{{end}}{{with $b.Category}}{{template "row" dict "Key" "Category" "Value" .}}{{end}}{{end}}
+  <div class="govuk-summary-list__row"><dt class="govuk-summary-list__key">Look at it</dt><dd class="govuk-summary-list__value"><a class="govuk-link" href="{{$b.Address}}" rel="noreferrer">Open on YouTube</a></dd></div>{{end}}
   {{with $b.URL}}{{template "row" dict "Key" "Page" "Value" .}}{{end}}
   {{template "row" dict "Key" "Why it was blocked" "Value" $b.Reason}}
   {{template "row" dict "Key" "Blocked" "Value" (time $b.BlockedAt)}}
   {{if $b.Status}}{{template "row" dict "Key" "Asked" "Value" (time $b.RequestedAt)}}{{end}}
   {{template "row" dict "Key" "Request ID" "Value" $b.ID}}
-  {{with .Data.Now}}<div class="govuk-summary-list__row"><dt class="govuk-summary-list__key">For this group now</dt><dd class="govuk-summary-list__value">{{if eq .Outcome "block"}}Blocked by the rule for <a class="govuk-link canopy-url" href="/filter/rules/{{.Rule.ID}}">{{.Rule.Pattern}}</a>{{else if eq .Outcome "inspect"}}Not blocked as a website, but its pages are inspected for blocked words{{else}}Allowed{{end}}</dd></div>{{end}}
+  {{if not $b.OnYouTube}}{{with .Data.Now}}<div class="govuk-summary-list__row"><dt class="govuk-summary-list__key">For this group now</dt><dd class="govuk-summary-list__value">{{if eq .Outcome "block"}}Blocked by the rule for <a class="govuk-link canopy-url" href="/filter/rules/{{.Rule.ID}}">{{.Rule.Pattern}}</a>{{else if eq .Outcome "inspect"}}Not blocked as a website, but its pages are inspected for blocked words{{else}}Allowed{{end}}</dd></div>{{end}}{{end}}
 </dl>
 {{if ne $b.Status "approved"}}
 <h2 class="govuk-heading-m">Unblock it</h2>
-{{if $b.ByWord}}<div class="govuk-warning-text"><span class="govuk-warning-text__icon" aria-hidden="true">!</span><strong class="govuk-warning-text__text"><span class="govuk-visually-hidden">Warning</span>This page was blocked for a word on it. Approving accepts the whole website, so none of its pages are inspected any more. SafeSearch and YouTube Restricted Mode stop working there too.</strong></div>
+{{if $b.OnYouTube}}
+{{with .Data.Now}}{{if eq .Outcome "block"}}<div class="govuk-warning-text"><span class="govuk-warning-text__icon" aria-hidden="true">!</span><strong class="govuk-warning-text__text"><span class="govuk-visually-hidden">Warning</span>All of YouTube is blocked for this group, so approving this alone won't make it work.</strong></div>{{end}}{{end}}
+<p class="govuk-body">{{if $b.ByWord}}This was blocked for a word on its page. Approving ignores blocked words there, but not elsewhere on YouTube.{{else}}This changes the group's YouTube rules, so that this can be watched. The rest of YouTube stays as it is.{{end}} If Restricted Mode hides it, it stays hidden.</p>
+<form method="post" action="/filter/unblock/{{$b.ID}}/approve" novalidate>
+  {{if eq (len .Data.What) 1}}<input type="hidden" name="what" value="video">{{else}}{{template "choices" options (field . "radios" "what" "What to unblock" "") .Data.What}}{{end}}
+  {{template "select" options (field . "" "group" "Unblock for" "Everyone in this group") .Data.Groups}}
+  <button type="submit" class="govuk-button" data-module="govuk-button">Approve</button>
+</form>
+{{else}}{{if $b.ByWord}}<div class="govuk-warning-text"><span class="govuk-warning-text__icon" aria-hidden="true">!</span><strong class="govuk-warning-text__text"><span class="govuk-visually-hidden">Warning</span>This page was blocked for a word on it. Approving accepts the whole website, so none of its pages are inspected any more. SafeSearch and everything set for YouTube stop working there too.</strong></div>
 {{else}}<p class="govuk-body">This takes the group out of any rule that blocks exactly this website. If a wider rule still blocks it, an accept rule is added, and the website is no longer inspected.</p>{{end}}
 <form method="post" action="/filter/unblock/{{$b.ID}}/approve" novalidate>
   {{template "input" class (field . "text" "site" "Website" "Includes all its subdomains") "govuk-input--width-20"}}
   {{template "select" options (field . "" "group" "Unblock for" "Everyone in this group") .Data.Groups}}
   <button type="submit" class="govuk-button" data-module="govuk-button">Approve</button>
-</form>
+</form>{{end}}
 {{end}}
 {{if eq $b.Status "pending"}}<form method="post" action="/filter/unblock/{{$b.ID}}/refuse"><button type="submit" class="govuk-button govuk-button--warning" data-module="govuk-button">Refuse</button></form>{{end}}
 {{end}}
